@@ -128,15 +128,13 @@ class ChequeService
 
         $summaryQuery = clone $query;
 
-        $hasDateOrMitiFilter =
-            $request->filled('date_from') ||
-            $request->filled('date_upto') ||
-            $request->filled('miti_from') ||
-            $request->filled('miti_upto');
-
-        if (count($bankAccountIds) <= 1 && ! $hasDateOrMitiFilter) {
-            $summaryQuery->whereDate('date', '<=', Carbon::today());
-        }
+        $bankAccountIds = $request->filled('bank_account_id')
+            ? (
+                is_array($request->bank_account_id)
+                ? $request->bank_account_id
+                : [$request->bank_account_id]
+            )
+            : [];
 
         $summaryCheques = $summaryQuery->get();
 
