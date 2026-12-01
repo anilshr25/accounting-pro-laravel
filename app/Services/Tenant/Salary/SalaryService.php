@@ -4,6 +4,11 @@ namespace App\Services\Tenant\Salary;
 
 use App\Models\Tenant\Salary\Salary;
 use App\Http\Resources\Tenant\Salary\SalaryResource;
+use App\Models\Tenant\Salary\SalaryPayment;
+use App\Models\Tenant\Salary\SalaryAdvance;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
 
 class SalaryService
 {
@@ -51,15 +56,25 @@ class SalaryService
     public function store($data)
     {
         try {
-            return $this->salary->create($data);
+            return DB::transaction(function () use ($data) {
+
+                $salary = $this->salary->create($data);
+
+                $this->autoAdjustAdvances($salary);
+
+                return $salary->fresh();
+            });
         } catch (\Exception $ex) {
-            return false;
+            throw $ex;
         }
     }
 
     public function find($id, $resource = false)
     {
-        $salary = $this->salary->find($id);
+        $salary = $this->salary
+            ->with(['employee', 'payments'])
+            ->find($id);
+
         if (!$salary) {
             return null;
         }
@@ -73,7 +88,12 @@ class SalaryService
             if (!$salary) {
                 return false;
             }
-            return $salary->update($data);
+            return DB::transaction(function () use ($salary, $data) {
+
+                $salary->update($data);
+
+                return $salary->fresh();
+            });
         } catch (\Exception $ex) {
             return false;
         }
@@ -90,5 +110,296 @@ class SalaryService
         } catch (\Exception $ex) {
             return false;
         }
+    }
+
+    public function calculateSalary($salary)
+    {
+        return max(
+            0,
+            (float) $salary->amount
+                + (float) $salary->bonus_amount
+                - (float) $salary->deduction_amount
+        );
+    }
+
+    public function recordPayment($salaryId, array $data)
+    {
+        return DB::transaction(function () use ($salaryId, $data) {
+
+            $salary = Salary::whereKey($salaryId)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $netSalary = $this->calculateSalary($salary);
+
+            $paidAmount = (float) $salary->payments()->sum('amount');
+
+            $remaining = $netSalary - $paidAmount;
+
+            $amount = (float) $data['amount'];
+
+            if ($amount <= 0 || $amount > $remaining) {
+                throw ValidationException::withMessages([
+                    'amount' => [
+                        'Payment amount exceeds remaining salary.'
+                    ],
+                ]);
+            }
+
+            $payment = $salary->payments()->create([
+                'amount' => $amount,
+                'payment_type' => $data['payment_type'] ?? 'regular',
+                'payment_date' => $data['payment_date'] ?? now()->toDateString(),
+                'payment_method' => $data['payment_method'] ?? null,
+                'reference' => $data['reference'] ?? null,
+                'remarks' => $data['remarks'] ?? null,
+            ]);
+
+            $this->updateSalaryStatus($salary);
+
+            return $payment;
+        });
+    }
+
+    public function generateDuePayments()
+    {
+        return DB::transaction(function () {
+
+            $salaries = Salary::query()
+                ->whereIn('status', ['pending', 'partial'])
+                ->whereNotNull('payment_date')
+                ->whereDate('payment_date', '<=', now()->toDateString())
+                ->whereDoesntHave('payments', function ($query) {
+                    $query->where('payment_type', 'automatic');
+                })
+                ->orderBy('payment_date')
+                ->lockForUpdate()
+                ->get();
+
+            $generated = 0;
+
+            foreach ($salaries as $salary) {
+
+                $remaining = $this->calculateSalary($salary)
+                    - (float) $salary->payments()->sum('amount');
+
+                if ($remaining <= 0) {
+                    continue;
+                }
+
+                $salary->payments()->create([
+                    'amount' => $remaining,
+                    'payment_type' => 'automatic',
+                    'payment_date' => $salary->payment_date->toDateString(),
+                    'payment_method' => $salary->payment_method,
+                    'reference' => 'Auto-generated on payment date',
+                    'remarks' => 'Salary payment generated automatically on the due date.',
+                ]);
+
+                $generated++;
+            }
+
+            return $generated;
+        });
+    }
+
+    protected function updateSalaryStatus($salary)
+    {
+        $netSalary = $this->calculateSalary($salary);
+
+        $paidAmount = (float) $salary->payments()->sum('amount');
+
+        $remainingAmount = max(0, $netSalary - $paidAmount);
+
+        $status = 'pending';
+
+        if ($remainingAmount <= 0) {
+            $status = 'paid';
+        } elseif ($paidAmount > 0) {
+            $status = 'partial';
+        }
+
+        $latestPayment = $salary->payments()
+            ->latest('payment_date')
+            ->first();
+
+        $salary->update([
+            'paid_amount' => $paidAmount,
+            'remaining_amount' => $remainingAmount,
+            'status' => $status,
+            'payment_date' => $latestPayment?->payment_date,
+            'payment_method' => $latestPayment?->payment_method,
+        ]);
+
+        return $salary;
+    }
+
+
+    public function recordAdvance(array $data)
+    {
+        return DB::transaction(function () use ($data) {
+
+            return SalaryAdvance::create([
+                'employee_id' => $data['employee_id'],
+                'amount' => $data['amount'],
+                'adjusted_amount' => 0,
+                'advance_date' => $data['advance_date'] ?? now()->toDateString(),
+                'payment_method' => $data['payment_method'] ?? null,
+                'reference' => $data['reference'] ?? null,
+                'status' => 'pending',
+                'remarks' => $data['remarks'] ?? null,
+            ]);
+        });
+    }
+
+
+    public function adjustAdvance($advanceId, $salaryId, $amount)
+    {
+        return DB::transaction(function () use ($advanceId, $salaryId, $amount) {
+
+            $advance = SalaryAdvance::whereKey($advanceId)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $salary = Salary::whereKey($salaryId)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($advance->employee_id != $salary->employee_id) {
+                throw ValidationException::withMessages([
+                    'salary_id' => ['Advance and salary employee do not match.'],
+                ]);
+            }
+
+            $amount = (float) $amount;
+
+            $advanceRemaining = (float) $advance->amount
+                - (float) $advance->adjusted_amount;
+
+            $salaryRemaining = $this->calculateSalary($salary)
+                - (float) $salary->payments()->sum('amount');
+
+            if (
+                $amount <= 0 ||
+                $amount > $advanceRemaining ||
+                $amount > $salaryRemaining
+            ) {
+
+                throw ValidationException::withMessages([
+                    'amount' => ['Invalid advance adjustment amount.'],
+                ]);
+            }
+
+            $payment = $salary->payments()->create([
+                'amount' => $amount,
+                'payment_type' => 'advance',
+                'payment_date' => now()->toDateString(),
+                'payment_method' => $advance->payment_method,
+                'reference' => $advance->reference,
+                'remarks' => 'Advance salary adjustment',
+            ]);
+
+            $advance->adjusted_amount =
+                (float) $advance->adjusted_amount + $amount;
+
+            $advance->status =
+                $advance->adjusted_amount >= $advance->amount
+                ? 'adjusted'
+                : 'partial';
+
+            $advance->save();
+
+            $this->updateSalaryStatus($salary);
+
+            return $payment;
+        });
+    }
+
+
+    public function employeeAdvance($employeeId)
+    {
+        return SalaryAdvance::where('employee_id', $employeeId)
+            ->whereIn('status', ['pending', 'partial'])
+            ->latest()
+            ->get();
+    }
+
+
+    public function salarySummary($month)
+    {
+        $salaries = Salary::where('month', $month);
+
+        return [
+            'total_salary' => (clone $salaries)->get()->sum(
+                fn($salary) => $this->calculateSalary($salary)
+            ),
+
+            'total_paid' => (clone $salaries)
+                ->withSum('payments', 'amount')
+                ->get()
+                ->sum('payments_sum_amount'),
+
+            'total_due' => (clone $salaries)
+                ->withSum('payments', 'amount')
+                ->get()
+                ->sum(fn($salary) => max(
+                    0,
+                    $this->calculateSalary($salary)
+                        - (float) $salary->payments_sum_amount
+                )),
+        ];
+    }
+
+    public function autoAdjustAdvances($salary)
+    {
+        return DB::transaction(function () use ($salary) {
+
+            $salary = Salary::whereKey($salary->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $salaryRemaining = $this->calculateSalary($salary)
+                - (float) $salary->payments()->sum('amount');
+
+            if ($salaryRemaining <= 0) {
+                return;
+            }
+
+            $advances = SalaryAdvance::where('employee_id', $salary->employee_id)
+                ->whereIn('status', ['pending', 'partial'])
+                ->whereDate('advance_date', '<=', now())
+                ->orderBy('advance_date')
+                ->lockForUpdate()
+                ->get();
+
+            foreach ($advances as $advance) {
+
+                if ($salaryRemaining <= 0) {
+                    break;
+                }
+
+                $advanceRemaining = (float) $advance->amount
+                    - (float) $advance->adjusted_amount;
+
+                if ($advanceRemaining <= 0) {
+                    continue;
+                }
+
+                $adjustmentAmount = min(
+                    $advanceRemaining,
+                    $salaryRemaining
+                );
+
+                $this->adjustAdvance(
+                    $advance->id,
+                    $salary->id,
+                    $adjustmentAmount
+                );
+
+                $salaryRemaining -= $adjustmentAmount;
+            }
+
+            return $salary->fresh();
+        });
     }
 }

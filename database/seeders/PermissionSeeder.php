@@ -43,6 +43,7 @@ class PermissionSeeder extends Seeder
             ['name' => 'purchase', 'type' => 'create', 'guard_name' => 'web'],
             ['name' => 'purchase', 'type' => 'update', 'guard_name' => 'web'],
             ['name' => 'purchase', 'type' => 'delete', 'guard_name' => 'web'],
+            ['name' => 'purchase', 'type' => 'import', 'guard_name' => 'web'],
 
             ['name' => 'purchase-return', 'type' => 'view', 'guard_name' => 'web'],
             ['name' => 'purchase-return', 'type' => 'create', 'guard_name' => 'web'],

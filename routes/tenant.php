@@ -35,6 +35,7 @@ use App\Http\Controllers\Tenant\Procurement\ProcurementController;
 use App\Http\Controllers\Tenant\Product\ProductController;
 use App\Http\Controllers\Tenant\Purchase\Order\Item\PurchaseOrderItemController;
 use App\Http\Controllers\Tenant\Purchase\Order\PurchaseOrderController;
+use App\Http\Controllers\Tenant\Purchase\Order\Import\PurchaseOrderImportController;
 use App\Http\Controllers\Tenant\Purchase\Return\Item\PurchaseReturnItemController;
 use App\Http\Controllers\Tenant\Purchase\Return\PurchaseReturnController;
 use App\Http\Controllers\Tenant\Report\ChequeReportController;
@@ -202,6 +203,9 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
     $route->delete('purchase-order/{id}', [PurchaseOrderController::class, 'destroy'])
         ->middleware('permission.type:purchase,delete');
 
+    $route->post('purchase-order/import', [PurchaseOrderImportController::class, 'import'])
+        ->middleware('permission.type:purchase,import');
+
     $route->get('purchase-order-item', [PurchaseOrderItemController::class, 'index'])
         ->middleware('permission.type:purchase,view');
     $route->post('purchase-order-item', [PurchaseOrderItemController::class, 'store'])
@@ -336,12 +340,29 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
         ->middleware('permission.type:salary,view');
     $route->post('salary', [SalaryController::class, 'store'])
         ->middleware('permission.type:salary,create');
+    $route->post('salary/generate-due-payments', [SalaryController::class, 'generateDuePayments'])
+        ->middleware('permission.type:salary,update');
     $route->get('salary/{id}', [SalaryController::class, 'show'])
         ->middleware('permission.type:salary,view');
     $route->put('salary/{id}', [SalaryController::class, 'update'])
         ->middleware('permission.type:salary,update');
     $route->delete('salary/{id}', [SalaryController::class, 'destroy'])
         ->middleware('permission.type:salary,delete');
+
+    $route->post('salary/advance', [SalaryController::class, 'advance'])
+        ->middleware('permission.type:salary-advance,create');
+
+    $route->post('salary/{id}/payment', [SalaryController::class, 'payment'])
+        ->middleware('permission.type:salary-payment,create');
+
+    $route->get('salary/employee/{employeeId}/advances', [SalaryController::class, 'employeeAdvance'])
+    ->middleware('permission.type:salary-advance,view');
+
+    $route->post('salary/adjust-advance', [SalaryController::class, 'adjustAdvance'])
+    ->middleware('permission.type:salary-advance,adjust');
+
+    $route->get('salary/summary/monthly', [SalaryController::class, 'summary'])
+        ->middleware('permission.type:salary,view');
 
     $route->get('scheme', [SchemeController::class, 'index'])
         ->middleware('permission.type:scheme,view');

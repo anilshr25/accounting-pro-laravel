@@ -30,6 +30,11 @@ return Application::configure(basePath: dirname(__DIR__))
             ->dailyAt('08:00')
             ->withoutOverlapping()
             ->onOneServer();
+
+        $schedule->command('salary:generate-due-payments')
+            ->dailyAt('08:05')
+            ->withoutOverlapping()
+            ->onOneServer();
     })
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->prepend(SetSessionCookie::class);
