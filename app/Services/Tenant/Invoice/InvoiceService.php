@@ -2,16 +2,20 @@
 
 namespace App\Services\Tenant\Invoice;
 
+use App\Http\Resources\Tenant\Invoice\InvoiceResource;
 use App\Models\Tenant\Invoice\Invoice;
 use App\Models\Tenant\Invoice\Item\InvoiceItem;
-use App\Http\Resources\Tenant\Invoice\InvoiceResource;
-use Illuminate\Support\Facades\DB;
+use App\Models\Tenant\Product\Product;
+use App\Services\Tenant\Inventory\StockService;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
+
 // use App\Helpers\IdHelper;
 
 class InvoiceService
 {
     protected $invoice;
+
     protected $invoiceItem;
 
     public function __construct(Invoice $invoice, InvoiceItem $invoiceItem)
@@ -19,16 +23,17 @@ class InvoiceService
         $this->invoice = $invoice;
         $this->invoiceItem = $invoiceItem;
     }
+
     public function paginate($request, $limit = 25)
     {
         $fiscalYear = $request->input('fiscal_year');
 
         [$startYear] = explode('/', $fiscalYear);
 
-        $mitiFrom = $startYear . '-04-01';
-        $mitiUpto = ($startYear + 1) . '-03-31';
+        $mitiFrom = $startYear.'-04-01';
+        $mitiUpto = ($startYear + 1).'-03-31';
         $invoice = $this->invoice
-            ->with('items')
+            ->with('items.product')
             ->whereBetween('invoice_miti', [$mitiFrom, $mitiUpto])
             ->when($request->filled('customer_id'), function ($query) use ($request) {
                 $query->where('customer_id', $request->customer_id);
@@ -89,21 +94,28 @@ class InvoiceService
             })
             ->orderBy('invoice_date', 'DESC')
             ->paginate($request->limit ?? $limit);
+
         return InvoiceResource::collection($invoice);
     }
 
     public function store($data)
     {
         try {
-            $invoice = $this->invoice->create($data);
+            return DB::transaction(function () use ($data) {
+                $items = $data['items'] ?? [];
+                unset($data['items']);
 
-            if (isset($data['items']) && is_array($data['items'])) {
-                $invoice->items()->createMany($data['items']);
-            }
+                $invoice = $this->invoice->create($data);
 
-            $invoice->load('items');
+                if (is_array($items)) {
+                    $this->syncItems($invoice->id, $items);
+                }
 
-            return $invoice;
+                $invoice->load('items');
+                StockService::syncInvoice($invoice);
+
+                return $invoice;
+            });
         } catch (\Exception $ex) {
             return false;
         }
@@ -112,10 +124,11 @@ class InvoiceService
     public function find($id, $resource = false)
     {
         // $id = IdHelper::decode($id);
-        $invoice = $this->invoice->with(['items'])->find($id);
-        if (!$invoice) {
+        $invoice = $this->invoice->with(['items.product'])->find($id);
+        if (! $invoice) {
             return null;
         }
+
         return $resource ? new InvoiceResource($invoice) : $invoice;
     }
 
@@ -125,17 +138,19 @@ class InvoiceService
             return DB::transaction(function () use ($id, $data) {
                 // $id = IdHelper::decode($id);
                 $invoice = $this->find($id);
-                if (!$invoice) {
+                if (! $invoice) {
                     return false;
                 }
-                $items = $data['items'] ?? [];
+                $items = $data['items'] ?? null;
                 unset($data['items']);
                 $updated = $invoice->update($data);
                 if ($updated) {
                     if (is_array($items)) {
                         $this->syncItems($invoice->id, $items);
                     }
+                    StockService::syncInvoice($invoice);
                 }
+
                 return $updated;
             });
         } catch (\Exception $ex) {
@@ -148,9 +163,11 @@ class InvoiceService
         try {
             // $id = IdHelper::decode($id);
             $invoice = $this->find($id);
-            if (!$invoice) {
+            if (! $invoice) {
                 return false;
             }
+            StockService::deleteInvoice($invoice);
+
             return $invoice->delete();
         } catch (\Exception $ex) {
             return false;
@@ -170,6 +187,11 @@ class InvoiceService
 
         foreach ($items as $item) {
             $item['invoice_id'] = $invoiceId;
+
+            if (! empty($item['product_id']) && empty($item['description'])) {
+                $item['description'] = Product::find($item['product_id'])?->product_name;
+            }
+
             $this->invoiceItem->create($item);
         }
     }
@@ -193,7 +215,7 @@ class InvoiceService
             ->toArray();
 
         $invoices = $this->invoice
-            ->with('items')
+            ->with('items.product')
             ->whereIn(DB::raw('DATE(invoice_date)'), $dates)
             ->orderByDesc('invoice_date')
             ->get()

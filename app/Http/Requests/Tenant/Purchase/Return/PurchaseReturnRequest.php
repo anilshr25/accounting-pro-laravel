@@ -15,6 +15,7 @@ class PurchaseReturnRequest extends FormRequest
     public function rules(): array
     {
         $id = $this->route('id');
+
         return [
             'supplier_id' => 'required|exists:suppliers,id',
             'purchase_return_number' => [
@@ -31,8 +32,9 @@ class PurchaseReturnRequest extends FormRequest
             'status' => 'nullable|string|max:255',
             'returned_by' => 'required|string|max:255',
             'remarks' => 'nullable|string',
-            'items' => 'required|array|min:1',
-            'items.*.description' => 'required|string',
+            'items' => $this->isMethod('post') ? 'required|array|min:1' : 'nullable|array',
+            'items.*.product_id' => 'nullable|integer|exists:products,id',
+            'items.*.description' => 'nullable|string|max:255',
             'items.*.quantity' => 'required|numeric',
             'items.*.rate' => 'required|numeric',
             'items.*.amount' => 'required|numeric',

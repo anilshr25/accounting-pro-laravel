@@ -2,8 +2,9 @@
 
 namespace App\Services\Tenant\Product;
 
-use App\Models\Tenant\Product\Product;
 use App\Http\Resources\Tenant\Product\ProductResource;
+use App\Models\Tenant\Product\Product;
+use App\Services\Tenant\Inventory\StockService;
 use Illuminate\Support\Facades\DB;
 
 class ProductService
@@ -24,9 +25,11 @@ class ProductService
                     $q->orWhere('product_name', 'like', "%{$search}%")
                         ->orWhere('unit', 'like', "%{$search}%")
                         ->orWhere('category', 'like', "%{$search}%")
+                        ->orWhere('type', 'like', "%{$search}%")
                         ->orWhere('code', 'like', "%{$search}%");
                     if (is_numeric($search)) {
-                        $q->orWhere('rate', $search);
+                        $q->orWhere('rate', $search)
+                            ->orWhere('quantity', $search);
                     }
                 });
             })
@@ -38,6 +41,9 @@ class ProductService
             })
             ->when($request->filled('category'), function ($query) use ($request) {
                 $query->where('category', $request->category);
+            })
+            ->when($request->filled('type'), function ($query) use ($request) {
+                $query->where('type', $request->type);
             })
             ->when($request->filled('code'), function ($query) use ($request) {
                 $query->where('code', $request->code);
@@ -52,7 +58,17 @@ class ProductService
     {
         try {
             return DB::transaction(function () use ($data) {
-                return $this->product->create($data);
+                $quantity = $data['quantity'] ?? 0;
+                unset($data['quantity']);
+
+                $product = $this->product->create($data);
+
+                if ((float) $quantity > 0) {
+                    StockService::setOpeningStock($product, $quantity);
+                    $product->refresh();
+                }
+
+                return $product;
             });
         } catch (\Exception $ex) {
             return false;
@@ -63,7 +79,7 @@ class ProductService
     {
         $product = $this->product->find($id);
 
-        if (!$product) {
+        if (! $product) {
             return null;
         }
 
@@ -74,14 +90,23 @@ class ProductService
     {
         try {
             return DB::transaction(function () use ($id, $data) {
-
                 $product = $this->find($id);
 
-                if (!$product) {
+                if (! $product) {
                     return false;
                 }
 
-                return $product->update($data);
+                $hasQuantity = array_key_exists('quantity', $data);
+                $quantity = $data['quantity'] ?? 0;
+                unset($data['quantity']);
+
+                $updated = $product->update($data);
+
+                if ($updated && $hasQuantity) {
+                    StockService::setOpeningStock($product, $quantity);
+                }
+
+                return $updated;
             });
         } catch (\Exception $ex) {
             return false;
@@ -93,9 +118,11 @@ class ProductService
         try {
             $product = $this->find($id);
 
-            if (!$product) {
+            if (! $product) {
                 return false;
             }
+
+            $product->stockMovements()->delete();
 
             return $product->delete();
         } catch (\Exception $ex) {

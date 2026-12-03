@@ -2,8 +2,8 @@
 
 namespace App\Http\Requests\Tenant\Invoice\Return;
 
-use Illuminate\Validation\Rule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class InvoiceReturnRequest extends FormRequest
 {
@@ -15,6 +15,7 @@ class InvoiceReturnRequest extends FormRequest
     public function rules(): array
     {
         $id = $this->route('id');
+
         return [
             'customer_id' => 'required|integer|exists:customers,id',
             'sales_return_number' => [
@@ -31,8 +32,9 @@ class InvoiceReturnRequest extends FormRequest
             'total' => 'required|numeric',
             'type' => 'nullable|in:single,bulk',
             'remarks' => 'nullable|string',
-            'items' => 'required|array|min:1',
-            'items.*.description' => 'required|string',
+            'items' => $this->isMethod('post') ? 'required|array|min:1' : 'nullable|array',
+            'items.*.product_id' => 'nullable|integer|exists:products,id',
+            'items.*.description' => 'nullable|string|max:255',
             'items.*.quantity' => 'required|numeric',
             'items.*.rate' => 'required|numeric',
             'items.*.amount' => 'required|numeric',

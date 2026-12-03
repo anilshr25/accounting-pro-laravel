@@ -15,9 +15,12 @@ class ProductRequest extends FormRequest
     {
         return [
             'product_name' => 'required|string|max:255',
-            'unit' => 'required|string',
+            'unit' => 'nullable|string|max:255',
             'rate' => 'required|numeric',
-            'category' => 'required|string',
+            'is_vat_included' => 'nullable|boolean',
+            'category' => 'nullable|string|max:255',
+            'type' => 'nullable|string|max:255',
+            'quantity' => 'nullable|numeric|min:0',
         ];
     }
 }

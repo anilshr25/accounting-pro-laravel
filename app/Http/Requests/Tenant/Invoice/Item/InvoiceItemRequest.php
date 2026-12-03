@@ -15,6 +15,7 @@ class InvoiceItemRequest extends FormRequest
     {
         return [
             'invoice_id' => 'nullable|integer',
+            'product_id' => 'nullable|integer|exists:products,id',
             'description' => 'nullable|string|max:255',
             'quantity' => 'nullable|numeric',
             'rate' => 'nullable|numeric',

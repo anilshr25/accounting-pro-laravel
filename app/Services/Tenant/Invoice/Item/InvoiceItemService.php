@@ -2,30 +2,44 @@
 
 namespace App\Services\Tenant\Invoice\Item;
 
-use App\Models\Tenant\Invoice\Item\InvoiceItem;
 use App\Http\Resources\Tenant\Invoice\Item\InvoiceItemResource;
+use App\Models\Tenant\Invoice\Item\InvoiceItem;
+use App\Services\Traits\SyncsDocumentStock;
+use Illuminate\Support\Facades\DB;
 
 class InvoiceItemService
 {
+    use SyncsDocumentStock;
+
     protected $invoice_item;
+
     public function __construct(InvoiceItem $invoice_item)
     {
         $this->invoice_item = $invoice_item;
     }
+
     public function paginate($request, $limit = 25)
     {
         $invoice_item = $this->invoice_item
+            ->with('product')
             ->when($request->filled('invoice_id'), function ($query) use ($request) {
                 $query->where('invoice_id', $request->invoice_id);
             })
             ->paginate($request->limit ?? $limit);
+
         return InvoiceItemResource::collection($invoice_item);
     }
 
     public function store($data)
     {
         try {
-            return $this->invoice_item->create($data);
+            return DB::transaction(function () use ($data) {
+                $data = $this->fillProductDescription($data);
+                $item = $this->invoice_item->create($data);
+                $this->syncStockForItem($item, 'invoice');
+
+                return $item;
+            });
         } catch (\Exception $ex) {
             return false;
         }
@@ -33,21 +47,30 @@ class InvoiceItemService
 
     public function find($id, $resource = false)
     {
-        $invoice_item = $this->invoice_item->find($id);
-        if (!$invoice_item) {
+        $invoice_item = $this->invoice_item->with('product')->find($id);
+        if (! $invoice_item) {
             return null;
         }
+
         return $resource ? new InvoiceItemResource($invoice_item) : $invoice_item;
     }
 
     public function update($id, $data)
     {
         try {
-            $invoice_item = $this->find($id);
-            if (!$invoice_item) {
-                return false;
-            }
-            return $invoice_item->update($data);
+            return DB::transaction(function () use ($id, $data) {
+                $invoice_item = $this->find($id);
+                if (! $invoice_item) {
+                    return false;
+                }
+                $data = $this->fillProductDescription($data, $invoice_item);
+                $updated = $invoice_item->update($data);
+                if ($updated) {
+                    $this->syncStockForItem($invoice_item, 'invoice');
+                }
+
+                return $updated;
+            });
         } catch (\Exception $ex) {
             return false;
         }
@@ -56,11 +79,18 @@ class InvoiceItemService
     public function delete($id)
     {
         try {
-            $invoice_item = $this->find($id);
-            if (!$invoice_item) {
-                return false;
-            }
-            return $invoice_item->delete();
+            return DB::transaction(function () use ($id) {
+                $invoice_item = $this->find($id);
+                if (! $invoice_item) {
+                    return false;
+                }
+                $deleted = $invoice_item->delete();
+                if ($deleted) {
+                    $this->syncStockForItem($invoice_item, 'invoice');
+                }
+
+                return $deleted;
+            });
         } catch (\Exception $ex) {
             return false;
         }
