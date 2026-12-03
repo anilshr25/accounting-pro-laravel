@@ -176,66 +176,136 @@ class InvoiceService
 
     public function dateWiseSummary($request, $limit = 25)
     {
-        $type = strtolower((string) $request->input('type', $request->input('filter', 'yearly')));
+        $type = strtolower((string) $request->input(
+            'type',
+            $request->input('filter', 'yearly')
+        ));
 
-        if (! in_array($type, ['daily', 'weekly', 'monthly', 'yearly'], true)) {
+        if (!in_array($type, ['daily', 'monthly', 'yearly', 'custom'], true)) {
             $type = 'yearly';
         }
 
-        [$typeDateFrom, $typeDateUpto] = $this->dateRangeForType($type);
-
         $fiscalYear = $request->input('fiscal_year');
-        $hasDateRange = $request->filled('date_from') || $request->filled('date_upto');
-        $hasMitiRange = $request->filled('miti_from') || $request->filled('miti_upto');
 
-        $dateFrom = null;
-        $dateUpto = null;
-        $mitiFrom = null;
-        $mitiUpto = null;
+        $dateFrom = $request->filled('date_from')
+            ? Carbon::parse($request->date_from)->toDateString()
+            : null;
 
-        $datesQuery = $this->invoice
-            ->selectRaw('DATE(invoice_date) as invoice_date_only');
+        $dateUpto = $request->filled('date_upto')
+            ? Carbon::parse($request->date_upto)->toDateString()
+            : null;
 
-        if ($hasDateRange || $hasMitiRange) {
-            if ($request->filled('date_from')) {
-                $dateFrom = Carbon::parse($request->date_from)->toDateString();
-                $datesQuery->whereDate('invoice_date', '>=', $dateFrom);
+        $mitiFrom = $request->input('miti_from');
+        $mitiUpto = $request->input('miti_upto');
+
+        $typeMitiFrom = null;
+        $typeMitiUpto = null;
+
+        if ($type === 'daily') {
+            $mitiDate = $request->input('date');
+
+            if (!$mitiDate) {
+                $mitiDate = convertDate(now()->toDateString(), 'bs');
             }
 
-            if ($request->filled('date_upto')) {
-                $dateUpto = Carbon::parse($request->date_upto)->toDateString();
-                $datesQuery->whereDate('invoice_date', '<=', $dateUpto);
+            $typeMitiFrom = $mitiDate;
+            $typeMitiUpto = $mitiDate;
+        } elseif ($type === 'monthly') {
+            $todayMiti = convertDate(now()->toDateString(), 'bs');
+            [$currentYear, $currentMonth] = array_map(
+                'intval',
+                explode('-', $todayMiti)
+            );
+
+            $year = (int) $request->input('year', $currentYear);
+            $month = (int) $request->input('month', $currentMonth);
+
+            if ($month < 1 || $month > 12) {
+                return [
+                    'message' => 'Invalid Nepali month. Month must be between 1 and 12.'
+                ];
             }
 
-            if ($request->filled('miti_from')) {
-                $mitiFrom = (string) $request->miti_from;
-                $datesQuery->where('invoice_miti', '>=', $mitiFrom);
+            $typeMitiFrom = sprintf('%04d-%02d-01', $year, $month);
+
+            $nextMonth = $month + 1;
+            $nextYear = $year;
+
+            if ($nextMonth > 12) {
+                $nextMonth = 1;
+                $nextYear++;
             }
 
-            if ($request->filled('miti_upto')) {
-                $mitiUpto = (string) $request->miti_upto;
-                $datesQuery->where('invoice_miti', '<=', $mitiUpto);
-            }
-        } elseif ($fiscalYear || $type === 'yearly') {
+            $typeMitiUpto = sprintf(
+                '%04d-%02d-01',
+                $nextYear,
+                $nextMonth
+            );
+        } elseif ($type === 'yearly') {
             $fiscalYear = $fiscalYear ?: $this->currentFiscalYear();
-            [$mitiFrom, $mitiUpto] = $this->fiscalYearRange((string) $fiscalYear);
-            $datesQuery->whereBetween('invoice_miti', [$mitiFrom, $mitiUpto]);
-        } else {
-            $dateFrom = $typeDateFrom;
-            $dateUpto = $typeDateUpto;
-            $datesQuery
-                ->whereDate('invoice_date', '>=', $dateFrom)
-                ->whereDate('invoice_date', '<=', $dateUpto);
+
+            [$typeMitiFrom, $typeMitiUpto] = $this->fiscalYearRange(
+                (string) $fiscalYear
+            );
         }
 
+        $applyFilters = function ($query) use (
+            $type,
+            $typeMitiFrom,
+            $typeMitiUpto,
+            $mitiFrom,
+            $mitiUpto,
+            $dateFrom,
+            $dateUpto
+        ) {
+            if ($typeMitiFrom) {
+                $query->where('invoice_miti', '>=', $typeMitiFrom);
+            }
+
+            if ($typeMitiUpto) {
+                if ($type === 'monthly') {
+                    $query->where('invoice_miti', '<', $typeMitiUpto);
+                } else {
+                    $query->where('invoice_miti', '<=', $typeMitiUpto);
+                }
+            }
+
+            if ($mitiFrom) {
+                $query->where('invoice_miti', '>=', $mitiFrom);
+            }
+
+            if ($mitiUpto) {
+                $query->where('invoice_miti', '<=', $mitiUpto);
+            }
+
+            if ($dateFrom) {
+                $query->whereDate('invoice_date', '>=', $dateFrom);
+            }
+
+            if ($dateUpto) {
+                $query->whereDate('invoice_date', '<=', $dateUpto);
+            }
+
+            return $query;
+        };
+
+        $datesQuery = $this->invoice->newQuery()
+            ->selectRaw('DATE(invoice_date) as invoice_date_only');
+
+        $applyFilters($datesQuery);
+
         $datesQuery
+            ->whereNotNull('invoice_date')
             ->groupBy('invoice_date_only')
             ->orderByDesc('invoice_date_only');
 
         $perPage = (int) $request->input('limit', $limit);
 
         if ($perPage <= 0) {
-            $perPage = max((clone $datesQuery)->toBase()->getCountForPagination(), 1);
+            $perPage = max(
+                (clone $datesQuery)->toBase()->getCountForPagination(),
+                1
+            );
         }
 
         $datesPaginator = $datesQuery->paginate($perPage);
@@ -244,26 +314,51 @@ class InvoiceService
             ->pluck('invoice_date_only')
             ->toArray();
 
-        $invoices = $this->invoice
-            ->with('items')
+        $invoiceQuery = $this->invoice->newQuery()
+            ->with('items');
+
+        $applyFilters($invoiceQuery);
+
+        $invoices = $invoiceQuery
             ->whereIn(DB::raw('DATE(invoice_date)'), $dates)
             ->orderByDesc('invoice_date')
             ->get()
             ->map(function ($item) {
-                $item->invoice_date_only = Carbon::parse($item->invoice_date)->format('Y-m-d');
+                $item->invoice_date_only = Carbon::parse(
+                    $item->invoice_date
+                )->format('Y-m-d');
 
                 return $item;
             })
             ->groupBy('invoice_date_only');
 
         $data = $invoices->map(function ($group, $date) {
+            $firstInvoice = $group->first();
+
             return [
                 'invoice_date' => $date,
-                'formatted_invoice_date' => Carbon::parse($date)->format('d M Y'),
-                'invoice_miti' => Carbon::parse($group->first()->invoice_miti)->format('Y-m-d'),
+
+                'formatted_invoice_date' => Carbon::parse($date)
+                    ->format('d M Y'),
+
+                'invoice_miti' => $firstInvoice->invoice_miti,
+
                 'invoice_count' => $group->count(),
-                'sub_total' => number_format($group->sum('sub_total'), 2, '.', ''),
-                'total' => number_format($group->sum('total'), 2, '.', ''),
+
+                'sub_total' => number_format(
+                    $group->sum('sub_total'),
+                    2,
+                    '.',
+                    ''
+                ),
+
+                'total' => number_format(
+                    $group->sum('total'),
+                    2,
+                    '.',
+                    ''
+                ),
+
                 'invoices' => InvoiceResource::collection($group)->resolve(),
             ];
         })->values();
@@ -295,17 +390,47 @@ class InvoiceService
         ];
     }
 
-    protected function dateRangeForType(string $type): array
+    protected function mitiRangeForType(string $type): array
     {
         $today = Carbon::today();
 
-        return match ($type) {
-            'weekly' => [$today->copy()->subDays(6)->toDateString(), $today->toDateString()],
-            'monthly' => [$today->copy()->subMonthNoOverflow()->toDateString(), $today->toDateString()],
-            'yearly' => [$today->copy()->subYear()->toDateString(), $today->toDateString()],
-            default => [$today->toDateString(), $today->toDateString()],
-        };
+        switch ($type) {
+
+            case 'daily':
+
+                $from = $today->copy();
+                $upto = $today->copy();
+
+                break;
+
+            case 'weekly':
+
+                $from = $today->copy()->subDays(6);
+                $upto = $today->copy();
+
+                break;
+
+            case 'monthly':
+
+                $from = $today->copy()->startOfMonth();
+                $upto = $today->copy();
+
+                break;
+
+            default:
+
+                $from = $today->copy();
+                $upto = $today->copy();
+
+                break;
+        }
+
+        return [
+            convertDate($from->toDateString(), 'bs'),
+            convertDate($upto->toDateString(), 'bs')
+        ];
     }
+
 
     protected function fiscalYearRange(string $fiscalYear): array
     {
