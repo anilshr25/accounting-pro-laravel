@@ -178,11 +178,11 @@ class InvoiceService
     {
         $type = strtolower((string) $request->input(
             'type',
-            $request->input('filter', 'yearly')
+            $request->input('filter', 'weekly')
         ));
 
-        if (!in_array($type, ['daily', 'monthly', 'yearly', 'custom'], true)) {
-            $type = 'yearly';
+        if (!in_array($type, ['weekly', 'monthly', 'yearly', 'custom'], true)) {
+            $type = 'weekly';
         }
 
         $fiscalYear = $request->input('fiscal_year');
@@ -201,17 +201,25 @@ class InvoiceService
         $typeMitiFrom = null;
         $typeMitiUpto = null;
 
-        if ($type === 'daily') {
-            $mitiDate = $request->input('date');
+        if ($type === 'weekly') {
 
-            if (!$mitiDate) {
-                $mitiDate = convertDate(now()->toDateString(), 'bs');
-            }
+            $today = Carbon::now('Asia/Kathmandu');
 
-            $typeMitiFrom = $mitiDate;
-            $typeMitiUpto = $mitiDate;
+            $from = $today->copy()->startOfWeek(Carbon::SUNDAY);
+            $upto = $today->copy()->endOfWeek(Carbon::SATURDAY);
+
+            $typeMitiFrom = convertDate($from->toDateString(), 'bs');
+            $typeMitiUpto = convertDate($upto->toDateString(), 'bs');
+
+            $dateFrom = null;
+            $dateUpto = null;
         } elseif ($type === 'monthly') {
-            $todayMiti = convertDate(now()->toDateString(), 'bs');
+
+            $todayMiti = convertDate(
+                Carbon::now('Asia/Kathmandu')->toDateString(),
+                'bs'
+            );
+
             [$currentYear, $currentMonth] = array_map(
                 'intval',
                 explode('-', $todayMiti)
@@ -258,6 +266,7 @@ class InvoiceService
             $dateFrom,
             $dateUpto
         ) {
+
             if ($typeMitiFrom) {
                 $query->where('invoice_miti', '>=', $typeMitiFrom);
             }
@@ -288,6 +297,36 @@ class InvoiceService
 
             return $query;
         };
+
+        $summaryQuery = $this->invoice->newQuery();
+
+        $applyFilters($summaryQuery);
+
+        $periodSummary = $summaryQuery
+            ->selectRaw('
+            COUNT(*) as invoice_count,
+            COALESCE(SUM(sub_total), 0) as sub_total,
+            COALESCE(SUM(total), 0) as total
+        ')
+            ->first();
+
+        $summary = [
+            'invoice_count' => (int) $periodSummary->invoice_count,
+
+            'sub_total' => number_format(
+                (float) $periodSummary->sub_total,
+                2,
+                '.',
+                ''
+            ),
+
+            'total_amount' => number_format(
+                (float) $periodSummary->total,
+                2,
+                '.',
+                ''
+            ),
+        ];
 
         $datesQuery = $this->invoice->newQuery()
             ->selectRaw('DATE(invoice_date) as invoice_date_only');
@@ -370,6 +409,7 @@ class InvoiceService
             'date_upto' => $dateUpto,
             'miti_from' => $mitiFrom,
             'miti_upto' => $mitiUpto,
+            'summary' => $summary,
             'data' => $data,
             'links' => [
                 'first' => $datesPaginator->url(1),
@@ -441,6 +481,7 @@ class InvoiceService
 
     protected function currentFiscalYear(): string
     {
+        $today = Carbon::now('Asia/Kathmandu');
         $year = (int) now()->format('Y');
         $month = (int) now()->format('n');
         $miti = convertDate(now()->toDateString(), 'bs');
