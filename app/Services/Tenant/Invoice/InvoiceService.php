@@ -9,6 +9,7 @@ use App\Models\Tenant\Product\Product;
 use App\Services\Tenant\Inventory\StockService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 // use App\Helpers\IdHelper;
 
@@ -30,8 +31,8 @@ class InvoiceService
 
         [$startYear] = explode('/', $fiscalYear);
 
-        $mitiFrom = $startYear . '-04-01';
-        $mitiUpto = ($startYear + 1) . '-03-31';
+        $mitiFrom = $startYear.'-04-01';
+        $mitiUpto = ($startYear + 1).'-03-31';
         $invoice = $this->invoice
             ->with('items.product')
             ->whereBetween('invoice_miti', [$mitiFrom, $mitiUpto])
@@ -116,6 +117,8 @@ class InvoiceService
 
                 return $invoice;
             });
+        } catch (ValidationException $ex) {
+            throw $ex;
         } catch (\Exception $ex) {
             return false;
         }
@@ -153,6 +156,8 @@ class InvoiceService
 
                 return $updated;
             });
+        } catch (ValidationException $ex) {
+            throw $ex;
         } catch (\Exception $ex) {
             return false;
         }
@@ -203,7 +208,7 @@ class InvoiceService
             $request->input('filter', 'weekly')
         ));
 
-        if (!in_array($type, ['weekly', 'monthly', 'yearly', 'custom'], true)) {
+        if (! in_array($type, ['weekly', 'monthly', 'yearly', 'custom'], true)) {
             $type = 'weekly';
         }
 
@@ -252,7 +257,7 @@ class InvoiceService
 
             if ($month < 1 || $month > 12) {
                 return [
-                    'message' => 'Invalid Nepali month. Month must be between 1 and 12.'
+                    'message' => 'Invalid Nepali month. Month must be between 1 and 12.',
                 ];
             }
 
@@ -492,16 +497,15 @@ class InvoiceService
 
         return [
             convertDate($from->toDateString(), 'bs'),
-            convertDate($upto->toDateString(), 'bs')
+            convertDate($upto->toDateString(), 'bs'),
         ];
     }
-
 
     protected function fiscalYearRange(string $fiscalYear): array
     {
         $startYear = (int) preg_split('/[\/-]/', $fiscalYear)[0];
 
-        return [$startYear . '-04-01', ($startYear + 1) . '-03-31'];
+        return [$startYear.'-04-01', ($startYear + 1).'-03-31'];
     }
 
     protected function currentFiscalYear(): string
@@ -517,6 +521,6 @@ class InvoiceService
 
         $startYear = $month >= 4 ? $year : $year - 1;
 
-        return $startYear . '/' . substr((string) ($startYear + 1), -2);
+        return $startYear.'/'.substr((string) ($startYear + 1), -2);
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Services\Tenant\Purchase\Order\Item;
 
 use App\Http\Resources\Tenant\Purchase\Order\Item\PurchaseOrderItemResource;
+use App\Models\Tenant\Product\Product;
 use App\Models\Tenant\Purchase\Order\Item\PurchaseOrderItem;
 use App\Services\Traits\SyncsDocumentStock;
 use Illuminate\Support\Facades\DB;
@@ -36,6 +37,7 @@ class PurchaseOrderItemService
             return DB::transaction(function () use ($data) {
                 $data = $this->fillProductDescription($data);
                 $item = $this->purchase_order_item->create($data);
+                $this->syncProductCostPrice($item);
                 $this->syncStockForItem($item, 'purchase_order');
 
                 return $item;
@@ -66,6 +68,7 @@ class PurchaseOrderItemService
                 $data = $this->fillProductDescription($data, $purchase_order_item);
                 $updated = $purchase_order_item->update($data);
                 if ($updated) {
+                    $this->syncProductCostPrice($purchase_order_item);
                     $this->syncStockForItem($purchase_order_item, 'purchase_order');
                 }
 
@@ -94,5 +97,20 @@ class PurchaseOrderItemService
         } catch (\Exception $ex) {
             return false;
         }
+    }
+
+    protected function syncProductCostPrice($item): void
+    {
+        if (! $item->product_id || $item->rate === null) {
+            return;
+        }
+
+        $product = Product::find($item->product_id);
+
+        if (! $product) {
+            return;
+        }
+
+        $product->setCostPriceFromRate((float) $item->rate);
     }
 }

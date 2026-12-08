@@ -2,9 +2,10 @@
 
 namespace App\Services\Tenant\Inventory;
 
-use App\Models\Tenant\Product\Product;
 use App\Models\Tenant\Inventory\StockMovement;
+use App\Models\Tenant\Product\Product;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class StockService
 {
@@ -32,6 +33,7 @@ class StockService
             'direction' => 'out',
             'date' => $invoice->invoice_date,
             'remarks' => 'Invoice '.$invoice->invoice_miti,
+            'enforce_stock' => true,
         ]);
     }
 
@@ -121,6 +123,10 @@ class StockService
                 ->values()
                 ->all();
 
+            if ($active && ! empty($meta['enforce_stock'])) {
+                self::ensureSufficientStock($referenceType, $referenceId, $lines);
+            }
+
             self::deleteDocumentMovements($referenceType, $referenceId);
 
             if ($active) {
@@ -144,6 +150,37 @@ class StockService
 
             self::recalculate($productIds);
         });
+    }
+
+    protected static function ensureSufficientStock(string $referenceType, $referenceId, $lines): void
+    {
+        $requested = $lines
+            ->filter(fn ($item) => ! empty($item->product_id) && (float) $item->quantity > 0)
+            ->groupBy('product_id')
+            ->map(fn ($items) => $items->sum(fn ($item) => (float) $item->quantity));
+
+        foreach ($requested as $productId => $quantity) {
+            $query = fn () => StockMovement::query()
+                ->where('product_id', $productId)
+                ->where(function ($q) use ($referenceType, $referenceId) {
+                    $q->where('reference_type', '!=', $referenceType)
+                        ->orWhere('reference_id', '!=', $referenceId);
+                });
+
+            $received = (float) $query()->where('direction', 'in')->sum('quantity');
+            $issued = (float) $query()->where('direction', 'out')->sum('quantity');
+            $available = $received - $issued;
+
+            if (round($quantity - $available, 3) > 0) {
+                $name = Product::query()->whereKey($productId)->value('product_name') ?? "ID {$productId}";
+
+                throw ValidationException::withMessages([
+                    'items' => [
+                        "Insufficient stock for {$name}. Available: {$available}, requested: {$quantity}.",
+                    ],
+                ]);
+            }
+        }
     }
 
     public static function deleteDocument(string $referenceType, $referenceId): void

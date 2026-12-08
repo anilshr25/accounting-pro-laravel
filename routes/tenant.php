@@ -16,6 +16,7 @@ use App\Http\Controllers\Tenant\Dashboard\DashboardController;
 use App\Http\Controllers\Tenant\Daybook\DaybookController;
 use App\Http\Controllers\Tenant\Employee\EmployeeController;
 use App\Http\Controllers\Tenant\Expenses\ExpensesController;
+use App\Http\Controllers\Tenant\Group\GroupController;
 use App\Http\Controllers\Tenant\Invoice\InvoiceController;
 use App\Http\Controllers\Tenant\Invoice\Item\InvoiceItemController;
 use App\Http\Controllers\Tenant\Invoice\Return\InvoiceReturnController;
@@ -49,6 +50,7 @@ use App\Http\Controllers\Tenant\Scheme\Payment\SchemePaymentController;
 use App\Http\Controllers\Tenant\Scheme\SchemeController;
 use App\Http\Controllers\Tenant\SiteSetting\SiteSettingController;
 use App\Http\Controllers\Tenant\Storage\TenantFileController;
+use App\Http\Controllers\Tenant\SubGroup\SubGroupController;
 use App\Http\Controllers\Tenant\Supplier\SupplierController;
 use App\Http\Controllers\Tenant\User\UserController;
 use App\Models\Tenant\Notification\Notification;
@@ -289,6 +291,28 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
     $route->put('product/{id}', [ProductController::class, 'update'])
         ->middleware('permission.type:product,update');
     $route->delete('product/{id}', [ProductController::class, 'destroy'])
+        ->middleware('permission.type:product,delete');
+
+    $route->get('group', [GroupController::class, 'index'])
+        ->middleware('permission.type:product,view');
+    $route->post('group', [GroupController::class, 'store'])
+        ->middleware('permission.type:product,create');
+    $route->get('group/{id}', [GroupController::class, 'show'])
+        ->middleware('permission.type:product,view');
+    $route->put('group/{id}', [GroupController::class, 'update'])
+        ->middleware('permission.type:product,update');
+    $route->delete('group/{id}', [GroupController::class, 'destroy'])
+        ->middleware('permission.type:product,delete');
+
+    $route->get('sub-group', [SubGroupController::class, 'index'])
+        ->middleware('permission.type:product,view');
+    $route->post('sub-group', [SubGroupController::class, 'store'])
+        ->middleware('permission.type:product,create');
+    $route->get('sub-group/{id}', [SubGroupController::class, 'show'])
+        ->middleware('permission.type:product,view');
+    $route->put('sub-group/{id}', [SubGroupController::class, 'update'])
+        ->middleware('permission.type:product,update');
+    $route->delete('sub-group/{id}', [SubGroupController::class, 'destroy'])
         ->middleware('permission.type:product,delete');
 
     $route->get('procurement', [ProcurementController::class, 'index'])

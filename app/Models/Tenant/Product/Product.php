@@ -4,6 +4,7 @@ namespace App\Models\Tenant\Product;
 
 use App\Models\Tenant\Inventory\StockMovement;
 use App\Models\Tenant\Procurement\Item\ProcurementItem;
+use App\Models\Tenant\SubGroup\SubGroup;
 use App\Services\Traits\Auditable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -18,15 +19,19 @@ class Product extends Model
     protected $fillable = [
         'product_name',
         'unit',
-        'rate',
+        'sell_price',
+        'cost_price',
         'is_vat_included',
         'category',
         'type',
+        'sub_group_id',
         'quantity',
     ];
 
     protected $casts = [
         'quantity' => 'float',
+        'sell_price' => 'float',
+        'cost_price' => 'float',
         'is_vat_included' => 'boolean',
     ];
 
@@ -44,32 +49,20 @@ class Product extends Model
         });
     }
 
-    public function vatAmount(): float
+    public function setCostPriceFromRate(float $rate): void
     {
-        if (! $this->is_vat_included) {
-            return 0.0;
-        }
+        $rate = (float) $rate;
 
-        return round($this->baseAmount() * self::VAT_PERCENTAGE / 100, 2);
-    }
-
-    public function baseAmount(): float
-    {
-        return round((float) $this->rate * (float) $this->quantity, 2);
-    }
-
-    public function amountWithVat(): float
-    {
-        return round($this->baseAmount() + $this->vatAmount(), 2);
-    }
-
-    public function rateWithVat(): float
-    {
-        $rate = (float) $this->rate;
-
-        return $this->is_vat_included
+        $costPrice = $this->is_vat_included
             ? round($rate * (1 + self::VAT_PERCENTAGE / 100), 3)
-            : $rate;
+            : round($rate, 3);
+
+        $this->update(['cost_price' => $costPrice]);
+    }
+
+    public function subGroup()
+    {
+        return $this->belongsTo(SubGroup::class, 'sub_group_id');
     }
 
     public function procurementItems()

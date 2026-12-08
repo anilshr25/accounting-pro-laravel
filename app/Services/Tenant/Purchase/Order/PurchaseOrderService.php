@@ -126,6 +126,7 @@ class PurchaseOrderService
                 }
                 $purchase_order->refresh();
                 $this->syncItems($purchase_order->id, $items);
+                $this->syncProductCostPrices($items);
                 LedgerService::postPurchaseOrder($purchase_order);
                 StockService::syncPurchaseOrder($purchase_order);
 
@@ -160,6 +161,7 @@ class PurchaseOrderService
                 if ($updated) {
                     if (is_array($items)) {
                         $this->syncItems($purchase_order->id, $items);
+                        $this->syncProductCostPrices($items);
                     }
                     LedgerService::postPurchaseOrder($purchase_order);
                     StockService::syncPurchaseOrder($purchase_order);
@@ -219,6 +221,23 @@ class PurchaseOrderService
             }
 
             $this->purchaseOrderItem->create($item);
+        }
+    }
+
+    protected function syncProductCostPrices(array $items): void
+    {
+        foreach ($items as $item) {
+            if (empty($item['product_id']) || ! isset($item['rate'])) {
+                continue;
+            }
+
+            $product = Product::find($item['product_id']);
+
+            if (! $product) {
+                continue;
+            }
+
+            $product->setCostPriceFromRate((float) $item['rate']);
         }
     }
 }

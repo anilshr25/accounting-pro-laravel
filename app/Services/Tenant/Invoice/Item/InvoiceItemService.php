@@ -6,6 +6,7 @@ use App\Http\Resources\Tenant\Invoice\Item\InvoiceItemResource;
 use App\Models\Tenant\Invoice\Item\InvoiceItem;
 use App\Services\Traits\SyncsDocumentStock;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class InvoiceItemService
 {
@@ -40,6 +41,8 @@ class InvoiceItemService
 
                 return $item;
             });
+        } catch (ValidationException $ex) {
+            throw $ex;
         } catch (\Exception $ex) {
             return false;
         }
@@ -71,6 +74,8 @@ class InvoiceItemService
 
                 return $updated;
             });
+        } catch (ValidationException $ex) {
+            throw $ex;
         } catch (\Exception $ex) {
             return false;
         }
@@ -91,6 +96,8 @@ class InvoiceItemService
 
                 return $deleted;
             });
+        } catch (ValidationException $ex) {
+            throw $ex;
         } catch (\Exception $ex) {
             return false;
         }

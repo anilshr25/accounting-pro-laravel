@@ -16,10 +16,12 @@ class ProductRequest extends FormRequest
         return [
             'product_name' => 'required|string|max:255',
             'unit' => 'nullable|string|max:255',
-            'rate' => 'required|numeric',
+            'sell_price' => 'nullable|numeric',
+            'cost_price' => 'nullable|numeric',
             'is_vat_included' => 'nullable|boolean',
             'category' => 'nullable|string|max:255',
             'type' => 'nullable|string|max:255',
+            'sub_group_id' => 'nullable|integer|exists:sub_groups,id',
             'quantity' => 'nullable|numeric|min:0',
         ];
     }

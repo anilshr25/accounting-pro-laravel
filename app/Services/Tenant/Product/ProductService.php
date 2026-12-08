@@ -19,6 +19,7 @@ class ProductService
     public function paginate($request, $limit = 25)
     {
         $products = $this->product
+            ->with('subGroup.group')
             ->when($request->filled('search'), function ($query) use ($request) {
                 $search = $request->search;
                 $query->where(function ($q) use ($search) {
@@ -28,7 +29,8 @@ class ProductService
                         ->orWhere('type', 'like', "%{$search}%")
                         ->orWhere('code', 'like', "%{$search}%");
                     if (is_numeric($search)) {
-                        $q->orWhere('rate', $search)
+                        $q->orWhere('sell_price', $search)
+                            ->orWhere('cost_price', $search)
                             ->orWhere('quantity', $search);
                     }
                 });
@@ -47,6 +49,9 @@ class ProductService
             })
             ->when($request->filled('code'), function ($query) use ($request) {
                 $query->where('code', $request->code);
+            })
+            ->when($request->filled('sub_group_id'), function ($query) use ($request) {
+                $query->where('sub_group_id', $request->sub_group_id);
             })
             ->orderBy('created_at', 'ASC')
             ->paginate($request->limit ?? $limit);
@@ -77,7 +82,7 @@ class ProductService
 
     public function find($id, $resource = false)
     {
-        $product = $this->product->find($id);
+        $product = $this->product->with('subGroup.group')->find($id);
 
         if (! $product) {
             return null;
