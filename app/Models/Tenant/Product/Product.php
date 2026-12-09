@@ -19,11 +19,14 @@ class Product extends Model
     protected $fillable = [
         'product_name',
         'unit',
+        'product_unit_id',
         'sell_price',
         'cost_price',
         'is_vat_included',
         'category',
+        'product_category_id',
         'type',
+        'product_type_id',
         'sub_group_id',
         'quantity',
     ];
@@ -63,6 +66,26 @@ class Product extends Model
     public function subGroup()
     {
         return $this->belongsTo(SubGroup::class, 'sub_group_id');
+    }
+
+    public function productType()
+    {
+        return $this->belongsTo(ProductType::class, 'product_type_id');
+    }
+
+    public function productUnit()
+    {
+        return $this->belongsTo(ProductUnit::class, 'product_unit_id');
+    }
+
+    public function productCategory()
+    {
+        return $this->belongsTo(ProductCategory::class, 'product_category_id');
+    }
+
+    public function typeStocks()
+    {
+        return $this->hasMany(ProductTypeStock::class, 'product_id');
     }
 
     public function procurementItems()

@@ -4,6 +4,8 @@ namespace App\Services\Tenant\Inventory;
 
 use App\Models\Tenant\Inventory\StockMovement;
 use App\Models\Tenant\Product\Product;
+use App\Models\Tenant\Product\ProductType;
+use App\Models\Tenant\Product\ProductTypeStock;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -74,41 +76,142 @@ class StockService
         self::deleteDocument('invoice_return', $invoiceReturn->id);
     }
 
-    public static function setOpeningStock(Product $product, $quantity): void
+    public static function setOpeningStock(Product $product, $quantity, $typeId = null): void
     {
-        DB::transaction(function () use ($product, $quantity) {
+        DB::transaction(function () use ($product, $quantity, $typeId) {
             $productId = $product->id;
+            $resolvedTypeId = self::resolveTypeId($typeId ?? $product->product_type_id);
 
-            $opening = StockMovement::query()
-                ->where('product_id', $productId)
-                ->where('reference_type', 'product')
-                ->where('reference_id', $productId)
-                ->first();
+            $openingMatch = [
+                'product_id' => $productId,
+                'reference_type' => 'product',
+                'reference_id' => $productId,
+            ];
+
+            $opening = StockMovement::query()->where($openingMatch)->first();
 
             $openingQuantity = (float) ($opening?->quantity ?? 0);
-            $current = (float) (Product::query()->whereKey($productId)->value('quantity') ?? 0);
+            $openingInResolvedType = $opening && (int) $opening->product_type_id === (int) $resolvedTypeId;
+            $current = self::currentQuantity($productId, $resolvedTypeId);
             $desired = max(0, (float) $quantity);
-            $newOpening = $desired - ($current - $openingQuantity);
+            $newOpening = $desired - ($current - ($openingInResolvedType ? $openingQuantity : 0));
 
-            if ($newOpening <= 0) {
-                $opening?->delete();
-            } else {
-                StockMovement::updateOrCreate(
-                    [
-                        'product_id' => $productId,
-                        'reference_type' => 'product',
-                        'reference_id' => $productId,
-                    ],
-                    [
-                        'direction' => 'in',
-                        'quantity' => $newOpening,
-                        'date' => null,
-                        'remarks' => 'Opening stock',
-                    ]
-                );
+            StockMovement::query()->where($openingMatch)->delete();
+
+            if ($newOpening > 0) {
+                StockMovement::create($openingMatch + [
+                    'product_type_id' => $resolvedTypeId,
+                    'direction' => 'in',
+                    'quantity' => $newOpening,
+                    'date' => null,
+                    'remarks' => 'Opening stock',
+                ]);
             }
 
-            self::recalculate([$productId]);
+            self::recalculate([$productId], $resolvedTypeId ? [$resolvedTypeId] : []);
+        });
+    }
+
+    public static function adjust(array $data): StockMovement
+    {
+        return DB::transaction(function () use ($data) {
+            $productId = (int) $data['product_id'];
+            $typeId = self::resolveTypeId($data['product_type_id'] ?? null);
+            $direction = $data['direction'] ?? $data['action'] ?? null;
+            $quantity = (float) $data['quantity'];
+
+            if (! in_array($direction, ['in', 'out'], true)) {
+                throw ValidationException::withMessages(['action' => ['Action must be either in or out.']]);
+            }
+
+            if ($quantity <= 0) {
+                throw ValidationException::withMessages(['quantity' => ['Quantity must be greater than 0.']]);
+            }
+
+            if ($direction === 'out') {
+                $available = self::currentQuantity($productId, $typeId);
+                if (round($quantity - $available, 3) > 0) {
+                    $name = Product::query()->whereKey($productId)->value('product_name') ?? "ID {$productId}";
+                    throw ValidationException::withMessages([
+                        'quantity' => ["Insufficient stock for {$name}. Available: {$available}, requested: {$quantity}."],
+                    ]);
+                }
+            }
+
+            $movement = StockMovement::create([
+                'product_id' => $productId,
+                'product_type_id' => $typeId,
+                'direction' => $direction,
+                'quantity' => $quantity,
+                'reference_type' => 'adjustment',
+                'reference_id' => null,
+                'reference_line_id' => null,
+                'date' => $data['date'] ?? now()->toDateString(),
+                'remarks' => $data['remarks'] ?? 'Stock adjustment',
+            ]);
+
+            self::recalculate([$productId], $typeId ? [$typeId] : []);
+
+            return $movement;
+        });
+    }
+
+    public static function transfer(array $data): array
+    {
+        return DB::transaction(function () use ($data) {
+            $productId = (int) $data['product_id'];
+            $fromTypeId = self::resolveTypeId($data['from_product_type_id'] ?? null);
+            $toTypeId = self::resolveTypeId($data['to_product_type_id'] ?? null);
+            $quantity = (float) $data['quantity'];
+
+            if (! $fromTypeId || ! $toTypeId) {
+                throw ValidationException::withMessages(['product_type_id' => ['Both source and destination types are required.']]);
+            }
+            if ($fromTypeId === $toTypeId) {
+                throw ValidationException::withMessages(['to_product_type_id' => ['Source and destination types must be different.']]);
+            }
+            if ($quantity <= 0) {
+                throw ValidationException::withMessages(['quantity' => ['Quantity must be greater than 0.']]);
+            }
+
+            $available = self::currentQuantity($productId, $fromTypeId);
+            if (round($quantity - $available, 3) > 0) {
+                $name = Product::query()->whereKey($productId)->value('product_name') ?? "ID {$productId}";
+                throw ValidationException::withMessages([
+                    'quantity' => ["Insufficient stock for {$name} in source type. Available: {$available}, requested: {$quantity}."],
+                ]);
+            }
+
+            $date = $data['date'] ?? now()->toDateString();
+            $remarks = $data['remarks'] ?? null;
+            $fromName = ProductType::query()->whereKey($fromTypeId)->value('name');
+            $toName = ProductType::query()->whereKey($toTypeId)->value('name');
+
+            $out = StockMovement::create([
+                'product_id' => $productId,
+                'product_type_id' => $fromTypeId,
+                'direction' => 'out',
+                'quantity' => $quantity,
+                'reference_type' => 'transfer',
+                'reference_id' => null,
+                'date' => $date,
+                'remarks' => $remarks ?: "Transfer to {$toName}",
+            ]);
+
+            $in = StockMovement::create([
+                'product_id' => $productId,
+                'product_type_id' => $toTypeId,
+                'direction' => 'in',
+                'quantity' => $quantity,
+                'reference_type' => 'transfer',
+                'reference_id' => null,
+                'date' => $date,
+                'remarks' => $remarks ?: "Transfer from {$fromName}",
+            ]);
+
+            self::recalculate([$productId], [$fromTypeId, $toTypeId]);
+
+            return ['out' => $out, 'in' => $in];
         });
     }
 
@@ -116,8 +219,19 @@ class StockService
     {
         DB::transaction(function () use ($referenceType, $referenceId, $active, $items, $meta) {
             $lines = collect($items);
-            $productIds = self::movementProductIds($referenceType, $referenceId)
+            $existingIds = self::movementProductIds($referenceType, $referenceId);
+            $productIds = $existingIds
                 ->merge($lines->pluck('product_id'))
+                ->filter()
+                ->unique()
+                ->values()
+                ->all();
+
+            $affectedTypeIds = StockMovement::query()
+                ->where('reference_type', $referenceType)
+                ->where('reference_id', $referenceId)
+                ->pluck('product_type_id')
+                ->merge($lines->map(fn ($item) => $item->product_type_id ?? $item->product?->product_type_id ?? null))
                 ->filter()
                 ->unique()
                 ->values()
@@ -135,8 +249,11 @@ class StockService
                         continue;
                     }
 
+                    $typeId = self::resolveTypeId($item->product_type_id ?? $item->product?->product_type_id ?? Product::query()->whereKey($item->product_id)->value('product_type_id'));
+
                     StockMovement::create([
                         'product_id' => $item->product_id,
+                        'product_type_id' => $typeId,
                         'direction' => $meta['direction'] ?? 'in',
                         'quantity' => $item->quantity,
                         'reference_type' => $referenceType,
@@ -145,10 +262,14 @@ class StockService
                         'date' => $meta['date'] ?? null,
                         'remarks' => $meta['remarks'] ?? null,
                     ]);
+
+                    if ($typeId) {
+                        $affectedTypeIds[] = $typeId;
+                    }
                 }
             }
 
-            self::recalculate($productIds);
+            self::recalculate($productIds, array_unique($affectedTypeIds));
         });
     }
 
@@ -156,12 +277,21 @@ class StockService
     {
         $requested = $lines
             ->filter(fn ($item) => ! empty($item->product_id) && (float) $item->quantity > 0)
-            ->groupBy('product_id')
-            ->map(fn ($items) => $items->sum(fn ($item) => (float) $item->quantity));
+            ->groupBy(fn ($item) => $item->product_id.'|'.($item->product_type_id ?? $item->product?->product_type_id ?? Product::query()->whereKey($item->product_id)->value('product_type_id') ?? ''))
+            ->map(fn ($items) => [
+                'product_id' => $items->first()->product_id,
+                'product_type_id' => self::resolveTypeId($items->first()->product_type_id ?? $items->first()->product?->product_type_id ?? Product::query()->whereKey($items->first()->product_id)->value('product_type_id')),
+                'quantity' => $items->sum(fn ($item) => (float) $item->quantity),
+            ]);
 
-        foreach ($requested as $productId => $quantity) {
+        foreach ($requested as $row) {
+            $productId = $row['product_id'];
+            $typeId = $row['product_type_id'];
+            $quantity = $row['quantity'];
+
             $query = fn () => StockMovement::query()
                 ->where('product_id', $productId)
+                ->when($typeId, fn ($q) => $q->where('product_type_id', $typeId), fn ($q) => $q->whereNull('product_type_id'))
                 ->where(function ($q) use ($referenceType, $referenceId) {
                     $q->where('reference_type', '!=', $referenceType)
                         ->orWhere('reference_id', '!=', $referenceId);
@@ -173,10 +303,11 @@ class StockService
 
             if (round($quantity - $available, 3) > 0) {
                 $name = Product::query()->whereKey($productId)->value('product_name') ?? "ID {$productId}";
+                $typeName = $typeId ? (ProductType::query()->whereKey($typeId)->value('name') ?? 'selected type') : 'stock';
 
                 throw ValidationException::withMessages([
                     'items' => [
-                        "Insufficient stock for {$name}. Available: {$available}, requested: {$quantity}.",
+                        "Insufficient stock for {$name} ({$typeName}). Available: {$available}, requested: {$quantity}.",
                     ],
                 ]);
             }
@@ -186,14 +317,15 @@ class StockService
     public static function deleteDocument(string $referenceType, $referenceId): void
     {
         $productIds = self::movementProductIds($referenceType, $referenceId)->all();
+        $typeIds = StockMovement::query()->where('reference_type', $referenceType)->where('reference_id', $referenceId)->pluck('product_type_id')->filter()->all();
 
-        DB::transaction(function () use ($referenceType, $referenceId, $productIds) {
+        DB::transaction(function () use ($referenceType, $referenceId, $productIds, $typeIds) {
             self::deleteDocumentMovements($referenceType, $referenceId);
-            self::recalculate($productIds);
+            self::recalculate($productIds, $typeIds);
         });
     }
 
-    public static function recalculate(array $productIds): void
+    public static function recalculate(array $productIds, array $typeIds = []): void
     {
         foreach (array_unique(array_filter($productIds)) as $productId) {
             $received = StockMovement::query()
@@ -207,7 +339,51 @@ class StockService
                 ->sum('quantity');
 
             Product::query()->whereKey($productId)->update(['quantity' => $received - $issued]);
+
+            $typeIdsToUpdate = collect($typeIds)
+                ->merge(StockMovement::query()->where('product_id', $productId)->whereNotNull('product_type_id')->pluck('product_type_id'))
+                ->merge(ProductTypeStock::query()->where('product_id', $productId)->pluck('product_type_id'))
+                ->filter()
+                ->unique()
+                ->values();
+
+            foreach ($typeIdsToUpdate as $typeId) {
+                $typeReceived = (float) StockMovement::query()->where('product_id', $productId)->where('product_type_id', $typeId)->where('direction', 'in')->sum('quantity');
+                $typeIssued = (float) StockMovement::query()->where('product_id', $productId)->where('product_type_id', $typeId)->where('direction', 'out')->sum('quantity');
+                $qty = $typeReceived - $typeIssued;
+
+                ProductTypeStock::query()->updateOrCreate(
+                    ['product_id' => $productId, 'product_type_id' => $typeId],
+                    ['quantity' => $qty]
+                );
+            }
         }
+    }
+
+    public static function currentQuantity(int $productId, $typeId = null): float
+    {
+        if ($typeId) {
+            $received = (float) StockMovement::query()->where('product_id', $productId)->where('product_type_id', $typeId)->where('direction', 'in')->sum('quantity');
+            $issued = (float) StockMovement::query()->where('product_id', $productId)->where('product_type_id', $typeId)->where('direction', 'out')->sum('quantity');
+
+            return $received - $issued;
+        }
+
+        $received = (float) StockMovement::query()->where('product_id', $productId)->where('direction', 'in')->sum('quantity');
+        $issued = (float) StockMovement::query()->where('product_id', $productId)->where('direction', 'out')->sum('quantity');
+
+        return $received - $issued;
+    }
+
+    protected static function resolveTypeId($typeId)
+    {
+        if ($typeId) {
+            return (int) $typeId;
+        }
+
+        $default = ProductType::query()->where('is_default', true)->value('id');
+
+        return $default ? (int) $default : null;
     }
 
     protected static function deleteDocumentMovements(string $referenceType, $referenceId): void

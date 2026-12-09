@@ -4,6 +4,9 @@ namespace App\Services\Tenant\Product;
 
 use App\Http\Resources\Tenant\Product\ProductResource;
 use App\Models\Tenant\Product\Product;
+use App\Models\Tenant\Product\ProductCategory;
+use App\Models\Tenant\Product\ProductType;
+use App\Models\Tenant\Product\ProductUnit;
 use App\Services\Tenant\Inventory\StockService;
 use Illuminate\Support\Facades\DB;
 
@@ -19,7 +22,7 @@ class ProductService
     public function paginate($request, $limit = 25)
     {
         $products = $this->product
-            ->with('subGroup.group')
+            ->with(['subGroup.group', 'typeStocks.productType'])
             ->when($request->filled('search'), function ($query) use ($request) {
                 $search = $request->search;
                 $query->where(function ($q) use ($search) {
@@ -53,6 +56,15 @@ class ProductService
             ->when($request->filled('sub_group_id'), function ($query) use ($request) {
                 $query->where('sub_group_id', $request->sub_group_id);
             })
+            ->when($request->filled('product_type_id'), function ($query) use ($request) {
+                $query->where('product_type_id', $request->product_type_id);
+            })
+            ->when($request->filled('product_unit_id'), function ($query) use ($request) {
+                $query->where('product_unit_id', $request->product_unit_id);
+            })
+            ->when($request->filled('product_category_id'), function ($query) use ($request) {
+                $query->where('product_category_id', $request->product_category_id);
+            })
             ->orderBy('created_at', 'ASC')
             ->paginate($request->limit ?? $limit);
 
@@ -66,10 +78,15 @@ class ProductService
                 $quantity = $data['quantity'] ?? 0;
                 unset($data['quantity']);
 
+                if (empty($data['product_type_id'])) {
+                    $data['product_type_id'] = ProductType::query()->where('is_default', true)->value('id');
+                }
+
+                $data = $this->hydrateLookupNames($data);
                 $product = $this->product->create($data);
 
-                if ((float) $quantity > 0) {
-                    StockService::setOpeningStock($product, $quantity);
+                if ($product->product_type_id) {
+                    StockService::setOpeningStock($product, (float) $quantity, $product->product_type_id);
                     $product->refresh();
                 }
 
@@ -82,7 +99,7 @@ class ProductService
 
     public function find($id, $resource = false)
     {
-        $product = $this->product->with('subGroup.group')->find($id);
+        $product = $this->product->with(['subGroup.group', 'typeStocks.productType'])->find($id);
 
         if (! $product) {
             return null;
@@ -105,10 +122,17 @@ class ProductService
                 $quantity = $data['quantity'] ?? 0;
                 unset($data['quantity']);
 
+                $data = $this->hydrateLookupNames($data);
                 $updated = $product->update($data);
 
-                if ($updated && $hasQuantity) {
-                    StockService::setOpeningStock($product, $quantity);
+                if ($updated) {
+                    $product->refresh();
+
+                    if ($hasQuantity) {
+                        StockService::setOpeningStock($product, $quantity, $product->product_type_id);
+                    } elseif ($product->product_type_id) {
+                        StockService::recalculate([$product->id], [$product->product_type_id]);
+                    }
                 }
 
                 return $updated;
@@ -128,10 +152,26 @@ class ProductService
             }
 
             $product->stockMovements()->delete();
+            $product->typeStocks()->delete();
 
             return $product->delete();
         } catch (\Exception $ex) {
             return false;
         }
+    }
+
+    protected function hydrateLookupNames(array $data): array
+    {
+        if (! empty($data['product_type_id'])) {
+            $data['type'] = ProductType::query()->whereKey($data['product_type_id'])->value('name') ?? ($data['type'] ?? null);
+        }
+        if (! empty($data['product_unit_id'])) {
+            $data['unit'] = ProductUnit::query()->whereKey($data['product_unit_id'])->value('name') ?? ($data['unit'] ?? null);
+        }
+        if (! empty($data['product_category_id'])) {
+            $data['category'] = ProductCategory::query()->whereKey($data['product_category_id'])->value('name') ?? ($data['category'] ?? null);
+        }
+
+        return $data;
     }
 }

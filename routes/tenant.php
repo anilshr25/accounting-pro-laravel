@@ -5,7 +5,6 @@ declare(strict_types=1);
 use App\Http\Controllers\Tenant\Attendance\AttendanceController;
 use App\Http\Controllers\Tenant\Auth\LoginController;
 use App\Http\Controllers\Tenant\Auth\MFAController;
-use App\Http\Controllers\Tenant\Balance\BalanceController;
 use App\Http\Controllers\Tenant\BankAccount\BankAccountController;
 use App\Http\Controllers\Tenant\BankAccount\Loan\LoanController;
 use App\Http\Controllers\Tenant\BankAccount\Loan\Payment\LoanPaymentController;
@@ -17,6 +16,7 @@ use App\Http\Controllers\Tenant\Daybook\DaybookController;
 use App\Http\Controllers\Tenant\Employee\EmployeeController;
 use App\Http\Controllers\Tenant\Expenses\ExpensesController;
 use App\Http\Controllers\Tenant\Group\GroupController;
+use App\Http\Controllers\Tenant\Inventory\StockAdjustmentController;
 use App\Http\Controllers\Tenant\Invoice\InvoiceController;
 use App\Http\Controllers\Tenant\Invoice\Item\InvoiceItemController;
 use App\Http\Controllers\Tenant\Invoice\Return\InvoiceReturnController;
@@ -33,10 +33,13 @@ use App\Http\Controllers\Tenant\Payment\PaymentController;
 use App\Http\Controllers\Tenant\Payroll\PayrollController;
 use App\Http\Controllers\Tenant\Procurement\Item\ProcurementItemController;
 use App\Http\Controllers\Tenant\Procurement\ProcurementController;
+use App\Http\Controllers\Tenant\Product\ProductCategoryController;
 use App\Http\Controllers\Tenant\Product\ProductController;
+use App\Http\Controllers\Tenant\Product\ProductTypeController;
+use App\Http\Controllers\Tenant\Product\ProductUnitController;
+use App\Http\Controllers\Tenant\Purchase\Order\Import\PurchaseOrderImportController;
 use App\Http\Controllers\Tenant\Purchase\Order\Item\PurchaseOrderItemController;
 use App\Http\Controllers\Tenant\Purchase\Order\PurchaseOrderController;
-use App\Http\Controllers\Tenant\Purchase\Order\Import\PurchaseOrderImportController;
 use App\Http\Controllers\Tenant\Purchase\Return\Item\PurchaseReturnItemController;
 use App\Http\Controllers\Tenant\Purchase\Return\PurchaseReturnController;
 use App\Http\Controllers\Tenant\Report\ChequeReportController;
@@ -52,7 +55,6 @@ use App\Http\Controllers\Tenant\SiteSetting\SiteSettingController;
 use App\Http\Controllers\Tenant\Storage\TenantFileController;
 use App\Http\Controllers\Tenant\SubGroup\SubGroupController;
 use App\Http\Controllers\Tenant\Supplier\SupplierController;
-use App\Http\Controllers\Tenant\User\UserController;
 use App\Models\Tenant\Notification\Notification;
 use Illuminate\Support\Facades\Route;
 use Laravel\Sanctum\Http\Controllers\CsrfCookieController;
@@ -197,11 +199,11 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
     $route->get('purchase-order', [PurchaseOrderController::class, 'index'])
         ->middleware('permission.type:purchase,view');
     $route->post('purchase-order', [PurchaseOrderController::class, 'store'])
-        ->middleware('permission.type:purchase,create');;
+        ->middleware('permission.type:purchase,create');
     $route->get('purchase-order/{id}', [PurchaseOrderController::class, 'show'])
-        ->middleware('permission.type:purchase,view');;
+        ->middleware('permission.type:purchase,view');
     $route->put('purchase-order/{id}', [PurchaseOrderController::class, 'update'])
-        ->middleware('permission.type:purchase,update');;
+        ->middleware('permission.type:purchase,update');
     $route->delete('purchase-order/{id}', [PurchaseOrderController::class, 'destroy'])
         ->middleware('permission.type:purchase,delete');
 
@@ -293,6 +295,42 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
     $route->delete('product/{id}', [ProductController::class, 'destroy'])
         ->middleware('permission.type:product,delete');
 
+    $route->get('product-type', [ProductTypeController::class, 'index'])
+        ->middleware('permission.type:product,view');
+    $route->post('product-type', [ProductTypeController::class, 'store'])
+        ->middleware('permission.type:product,create');
+    $route->get('product-type/{id}', [ProductTypeController::class, 'show'])
+        ->middleware('permission.type:product,view');
+    $route->put('product-type/{id}', [ProductTypeController::class, 'update'])
+        ->middleware('permission.type:product,update');
+    $route->delete('product-type/{id}', [ProductTypeController::class, 'destroy'])
+        ->middleware('permission.type:product,delete');
+
+    $route->get('product-unit', [ProductUnitController::class, 'index'])
+        ->middleware('permission.type:product,view');
+    $route->post('product-unit', [ProductUnitController::class, 'store'])
+        ->middleware('permission.type:product,create');
+    $route->get('product-unit/{id}', [ProductUnitController::class, 'show'])
+        ->middleware('permission.type:product,view');
+    $route->put('product-unit/{id}', [ProductUnitController::class, 'update'])
+        ->middleware('permission.type:product,update');
+    $route->delete('product-unit/{id}', [ProductUnitController::class, 'destroy'])
+        ->middleware('permission.type:product,delete');
+
+    $route->get('product-category', [ProductCategoryController::class, 'index'])
+        ->middleware('permission.type:product,view');
+    $route->post('product-category', [ProductCategoryController::class, 'store'])
+        ->middleware('permission.type:product,create');
+    $route->get('product-category/{id}', [ProductCategoryController::class, 'show'])
+        ->middleware('permission.type:product,view');
+    $route->put('product-category/{id}', [ProductCategoryController::class, 'update'])
+        ->middleware('permission.type:product,update');
+    $route->delete('product-category/{id}', [ProductCategoryController::class, 'destroy'])
+        ->middleware('permission.type:product,delete');
+
+    $route->post('stock-adjustment', [StockAdjustmentController::class, 'store'])
+        ->middleware('permission.type:product,update');
+
     $route->get('group', [GroupController::class, 'index'])
         ->middleware('permission.type:product,view');
     $route->post('group', [GroupController::class, 'store'])
@@ -380,10 +418,10 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
         ->middleware('permission.type:salary-payment,create');
 
     $route->get('salary/employee/{employeeId}/advances', [SalaryController::class, 'employeeAdvance'])
-    ->middleware('permission.type:salary-advance,view');
+        ->middleware('permission.type:salary-advance,view');
 
     $route->post('salary/adjust-advance', [SalaryController::class, 'adjustAdvance'])
-    ->middleware('permission.type:salary-advance,adjust');
+        ->middleware('permission.type:salary-advance,adjust');
 
     $route->get('salary/summary/monthly', [SalaryController::class, 'summary'])
         ->middleware('permission.type:salary,view');
