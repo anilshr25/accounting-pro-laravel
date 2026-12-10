@@ -17,7 +17,7 @@ class GroupService
     public function paginate($request, $limit = 25)
     {
         $groups = $this->group
-            ->withCount('subGroups')
+            ->with(['subGroups'])->withCount('subGroups')
             ->when($request->filled('search'), function ($query) use ($request) {
                 $query->where('name', 'like', "%{$request->search}%");
             })
