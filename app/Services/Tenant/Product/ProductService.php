@@ -81,6 +81,9 @@ class ProductService
                 if (empty($data['product_type_id'])) {
                     $data['product_type_id'] = ProductType::query()->where('is_default', true)->value('id');
                 }
+                if (! array_key_exists('vat_percentage', $data) || $data['vat_percentage'] === null) {
+                    $data['vat_percentage'] = Product::DEFAULT_VAT_PERCENTAGE;
+                }
 
                 $data = $this->hydrateLookupNames($data);
                 $product = $this->product->create($data);
@@ -121,6 +124,10 @@ class ProductService
                 $hasQuantity = array_key_exists('quantity', $data);
                 $quantity = $data['quantity'] ?? 0;
                 unset($data['quantity']);
+
+                if (array_key_exists('vat_percentage', $data) && $data['vat_percentage'] === null) {
+                    $data['vat_percentage'] = Product::DEFAULT_VAT_PERCENTAGE;
+                }
 
                 $data = $this->hydrateLookupNames($data);
                 $updated = $product->update($data);

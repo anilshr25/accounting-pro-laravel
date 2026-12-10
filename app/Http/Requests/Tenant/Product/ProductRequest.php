@@ -20,6 +20,7 @@ class ProductRequest extends FormRequest
             'sell_price' => 'nullable|numeric',
             'cost_price' => 'nullable|numeric',
             'is_vat_included' => 'nullable|boolean',
+            'vat_percentage' => 'nullable|numeric|min:0|max:100',
             'category' => 'nullable|string|max:255',
             'product_category_id' => 'nullable|integer|exists:product_categories,id',
             'type' => 'nullable|string|max:255',

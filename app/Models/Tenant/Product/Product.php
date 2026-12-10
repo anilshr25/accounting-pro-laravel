@@ -14,6 +14,7 @@ class Product extends Model
 {
     use Auditable, HasFactory, SoftDeletes;
 
+    public const DEFAULT_VAT_PERCENTAGE = 13.0;
     public const VAT_PERCENTAGE = 13.0;
 
     protected $fillable = [
@@ -23,6 +24,7 @@ class Product extends Model
         'sell_price',
         'cost_price',
         'is_vat_included',
+        'vat_percentage',
         'category',
         'product_category_id',
         'type',
@@ -36,6 +38,7 @@ class Product extends Model
         'sell_price' => 'float',
         'cost_price' => 'float',
         'is_vat_included' => 'boolean',
+        'vat_percentage' => 'float',
     ];
 
     protected static function boot()
@@ -55,9 +58,10 @@ class Product extends Model
     public function setCostPriceFromRate(float $rate): void
     {
         $rate = (float) $rate;
+        $vatPercentage = $this->vat_percentage ?? self::DEFAULT_VAT_PERCENTAGE;
 
         $costPrice = $this->is_vat_included
-            ? round($rate * (1 + self::VAT_PERCENTAGE / 100), 3)
+            ? round($rate * (1 + $vatPercentage / 100), 3)
             : round($rate, 3);
 
         $this->update(['cost_price' => $costPrice]);

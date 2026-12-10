@@ -18,7 +18,7 @@ class ProductResource extends JsonResource
             'sell_price' => (float) $this->sell_price,
             'cost_price' => (float) $this->cost_price,
             'is_vat_included' => (bool) $this->is_vat_included,
-            'vat_percentage' => Product::VAT_PERCENTAGE,
+            'vat_percentage' => (float) ($this->vat_percentage ?? Product::DEFAULT_VAT_PERCENTAGE),
             'quantity' => (float) $this->quantity,
             'type' => $this->type,
             'product_type_id' => $this->product_type_id,
