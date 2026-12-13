@@ -328,6 +328,8 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
     $route->delete('product-category/{id}', [ProductCategoryController::class, 'destroy'])
         ->middleware('permission.type:product,delete');
 
+    $route->get('stock-adjustment', [StockAdjustmentController::class, 'index'])
+        ->middleware('permission.type:product,view');
     $route->post('stock-adjustment', [StockAdjustmentController::class, 'store'])
         ->middleware('permission.type:product,update');
 

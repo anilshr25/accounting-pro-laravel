@@ -20,6 +20,7 @@ class StockMovement extends Model
         'reference_type',
         'reference_id',
         'reference_line_id',
+        'stock_invoice_number',
         'date',
         'remarks',
     ];

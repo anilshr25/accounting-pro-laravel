@@ -2,6 +2,7 @@
 
 namespace App\Services\Tenant\Inventory;
 
+use App\Http\Resources\Tenant\Inventory\StockMovementResource;
 use App\Models\Tenant\Inventory\StockMovement;
 use App\Models\Tenant\Product\Product;
 use App\Models\Tenant\Product\ProductType;
@@ -11,6 +12,42 @@ use Illuminate\Validation\ValidationException;
 
 class StockService
 {
+    public static function paginate($request, $limit = 25)
+    {
+        $movements = StockMovement::query()
+            ->with([
+                'product:id,product_name,code,product_unit_id',
+                'product.productUnit:id,name',
+                'productType:id,name',
+            ])
+            ->whereIn('reference_type', ['adjustment', 'transfer'])
+            ->when($request->filled('direction'), fn ($query) => $query->where('direction', $request->direction))
+            ->when($request->filled('product_id'), fn ($query) => $query->where('product_id', $request->product_id))
+            ->when($request->filled('product_type_id'), fn ($query) => $query->where('product_type_id', $request->product_type_id))
+            ->when($request->filled('reference_type'), fn ($query) => $query->where('reference_type', $request->reference_type))
+            ->when($request->filled('stock_invoice_number'), fn ($query) => $query->where('stock_invoice_number', 'like', "%{$request->stock_invoice_number}%"))
+            ->when($request->filled('remarks'), fn ($query) => $query->where('remarks', 'like', "%{$request->remarks}%"))
+            ->when($request->filled('date_from'), fn ($query) => $query->whereDate('date', '>=', $request->date_from))
+            ->when($request->filled('date_to'), fn ($query) => $query->whereDate('date', '<=', $request->date_to))
+            ->when($request->filled('search'), function ($query) use ($request) {
+                $search = trim($request->search);
+
+                $query->where(function ($query) use ($search) {
+                    $query->where('stock_invoice_number', 'like', "%{$search}%")
+                        ->orWhere('remarks', 'like', "%{$search}%")
+                        ->orWhereHas('product', function ($query) use ($search) {
+                            $query->where('product_name', 'like', "%{$search}%")
+                                ->orWhere('code', 'like', "%{$search}%");
+                        });
+                });
+            })
+            ->orderByDesc('date')
+            ->orderByDesc('id')
+            ->paginate($request->limit ?? $limit);
+
+        return StockMovementResource::collection($movements);
+    }
+
     public static function syncPurchaseOrder($purchaseOrder): void
     {
         $purchaseOrder->load('items');
@@ -146,6 +183,7 @@ class StockService
                 'reference_type' => 'adjustment',
                 'reference_id' => null,
                 'reference_line_id' => null,
+                'stock_invoice_number' => $data['stock_invoice_number'] ?? null,
                 'date' => $data['date'] ?? now()->toDateString(),
                 'remarks' => $data['remarks'] ?? 'Stock adjustment',
             ]);
@@ -184,6 +222,7 @@ class StockService
 
             $date = $data['date'] ?? now()->toDateString();
             $remarks = $data['remarks'] ?? null;
+            $stockInvoiceNumber = $data['stock_invoice_number'] ?? null;
             $fromName = ProductType::query()->whereKey($fromTypeId)->value('name');
             $toName = ProductType::query()->whereKey($toTypeId)->value('name');
 
@@ -194,6 +233,7 @@ class StockService
                 'quantity' => $quantity,
                 'reference_type' => 'transfer',
                 'reference_id' => null,
+                'stock_invoice_number' => $stockInvoiceNumber,
                 'date' => $date,
                 'remarks' => $remarks ?: "Transfer to {$toName}",
             ]);
@@ -205,6 +245,7 @@ class StockService
                 'quantity' => $quantity,
                 'reference_type' => 'transfer',
                 'reference_id' => null,
+                'stock_invoice_number' => $stockInvoiceNumber,
                 'date' => $date,
                 'remarks' => $remarks ?: "Transfer from {$fromName}",
             ]);
