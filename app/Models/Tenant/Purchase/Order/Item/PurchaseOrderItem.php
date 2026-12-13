@@ -20,6 +20,7 @@ class PurchaseOrderItem extends Model
         'description',
         'quantity',
         'rate',
+        'sell_price',
         'amount',
     ];
 

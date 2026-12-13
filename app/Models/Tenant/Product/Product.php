@@ -15,6 +15,7 @@ class Product extends Model
     use Auditable, HasFactory, SoftDeletes;
 
     public const DEFAULT_VAT_PERCENTAGE = 13.0;
+
     public const VAT_PERCENTAGE = 13.0;
 
     protected $fillable = [
@@ -65,6 +66,11 @@ class Product extends Model
             : round($rate, 3);
 
         $this->update(['cost_price' => $costPrice]);
+    }
+
+    public function setSellPrice(float $sellPrice): void
+    {
+        $this->update(['sell_price' => round((float) $sellPrice, 3)]);
     }
 
     public function subGroup()

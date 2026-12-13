@@ -38,6 +38,7 @@ class PurchaseOrderItemService
                 $data = $this->fillProductDescription($data);
                 $item = $this->purchase_order_item->create($data);
                 $this->syncProductCostPrice($item);
+                $this->syncProductSellPrice($item);
                 $this->syncStockForItem($item, 'purchase_order');
 
                 return $item;
@@ -69,6 +70,7 @@ class PurchaseOrderItemService
                 $updated = $purchase_order_item->update($data);
                 if ($updated) {
                     $this->syncProductCostPrice($purchase_order_item);
+                    $this->syncProductSellPrice($purchase_order_item);
                     $this->syncStockForItem($purchase_order_item, 'purchase_order');
                 }
 
@@ -112,5 +114,20 @@ class PurchaseOrderItemService
         }
 
         $product->setCostPriceFromRate((float) $item->rate);
+    }
+
+    protected function syncProductSellPrice($item): void
+    {
+        if (! $item->product_id || $item->sell_price === null) {
+            return;
+        }
+
+        $product = Product::find($item->product_id);
+
+        if (! $product) {
+            return;
+        }
+
+        $product->setSellPrice((float) $item->sell_price);
     }
 }

@@ -40,6 +40,7 @@ class PurchaseOrderRequest extends FormRequest
             'items.*.description' => 'nullable|string|max:255',
             'items.*.quantity' => 'required|numeric',
             'items.*.rate' => 'required|numeric',
+            'items.*.sell_price' => 'nullable|numeric',
             'items.*.amount' => 'required|numeric',
         ];
     }

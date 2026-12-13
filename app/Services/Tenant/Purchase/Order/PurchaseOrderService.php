@@ -126,7 +126,7 @@ class PurchaseOrderService
                 }
                 $purchase_order->refresh();
                 $this->syncItems($purchase_order->id, $items);
-                $this->syncProductCostPrices($items);
+                $this->syncProductPrices($items);
                 LedgerService::postPurchaseOrder($purchase_order);
                 StockService::syncPurchaseOrder($purchase_order);
 
@@ -139,7 +139,12 @@ class PurchaseOrderService
 
     public function find($id, $resource = false)
     {
-        $purchase_order = $this->purchase_order->with('items.product')->find($id);
+        $purchase_order = $this->purchase_order
+            ->with([
+                'items.product:id,product_name,product_unit_id,code',
+                'items.product.productUnit:id,name',
+            ])
+            ->find($id);
         if (! $purchase_order) {
             return null;
         }
@@ -161,7 +166,7 @@ class PurchaseOrderService
                 if ($updated) {
                     if (is_array($items)) {
                         $this->syncItems($purchase_order->id, $items);
-                        $this->syncProductCostPrices($items);
+                        $this->syncProductPrices($items);
                     }
                     LedgerService::postPurchaseOrder($purchase_order);
                     StockService::syncPurchaseOrder($purchase_order);
@@ -224,10 +229,10 @@ class PurchaseOrderService
         }
     }
 
-    protected function syncProductCostPrices(array $items): void
+    protected function syncProductPrices(array $items): void
     {
         foreach ($items as $item) {
-            if (empty($item['product_id']) || ! isset($item['rate'])) {
+            if (empty($item['product_id'])) {
                 continue;
             }
 
@@ -237,7 +242,13 @@ class PurchaseOrderService
                 continue;
             }
 
-            $product->setCostPriceFromRate((float) $item['rate']);
+            if (isset($item['rate'])) {
+                $product->setCostPriceFromRate((float) $item['rate']);
+            }
+
+            if (isset($item['sell_price']) && $item['sell_price'] !== null) {
+                $product->setSellPrice((float) $item['sell_price']);
+            }
         }
     }
 }
