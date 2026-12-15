@@ -8,15 +8,9 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('purchase_orders', function (Blueprint $table) {
-            $table->unique('purchase_invoice_number');
-        });
     }
 
     public function down(): void
     {
-        Schema::table('purchase_orders', function (Blueprint $table) {
-            $table->dropUnique(['purchase_invoice_number']);
-        });
     }
 };
