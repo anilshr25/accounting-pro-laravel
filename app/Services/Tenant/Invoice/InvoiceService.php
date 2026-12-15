@@ -277,7 +277,6 @@ class InvoiceService
                 $nextMonth
             );
         } elseif ($type === 'yearly') {
-
             $fiscalYear = $fiscalYear ?: $this->currentFiscalYear();
 
             [$typeMitiFrom, $typeMitiUpto] = $this->fiscalYearRange(
@@ -391,7 +390,6 @@ class InvoiceService
             ->orderByDesc('invoice_date')
             ->get()
             ->map(function ($item) {
-
                 $item->invoice_date_only = Carbon::parse(
                     $item->invoice_date
                 )->format('Y-m-d');
@@ -401,7 +399,6 @@ class InvoiceService
             ->groupBy('invoice_date_only');
 
         $data = $invoices->map(function ($group, $date) {
-
             $firstInvoice = $group->first();
 
             return [
