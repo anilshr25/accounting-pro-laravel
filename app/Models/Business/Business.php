@@ -23,6 +23,7 @@ class Business extends Model
         'slug',
         'email',
         'phone',
+        'pan_no',
         'address',
         'status',
         'tenant_id',

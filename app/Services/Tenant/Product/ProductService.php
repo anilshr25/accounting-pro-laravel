@@ -81,8 +81,14 @@ class ProductService
                 if (empty($data['product_type_id'])) {
                     $data['product_type_id'] = ProductType::query()->where('is_default', true)->value('id');
                 }
-                if (! array_key_exists('vat_percentage', $data) || $data['vat_percentage'] === null) {
+                if (! array_key_exists('vat_percentage', $data) || $data['vat_percentage'] === null || $data['vat_percentage'] === '') {
                     $data['vat_percentage'] = Product::DEFAULT_VAT_PERCENTAGE;
+                }
+                if (! array_key_exists('cost_price', $data) || $data['cost_price'] === null || $data['cost_price'] === '') {
+                    $data['cost_price'] = 0;
+                }
+                if (array_key_exists('sell_price', $data) && $data['sell_price'] === '') {
+                    $data['sell_price'] = null;
                 }
 
                 $data = $this->hydrateLookupNames($data);
@@ -125,8 +131,14 @@ class ProductService
                 $quantity = $data['quantity'] ?? 0;
                 unset($data['quantity']);
 
-                if (array_key_exists('vat_percentage', $data) && $data['vat_percentage'] === null) {
+                if (array_key_exists('vat_percentage', $data) && ($data['vat_percentage'] === null || $data['vat_percentage'] === '')) {
                     $data['vat_percentage'] = Product::DEFAULT_VAT_PERCENTAGE;
+                }
+                if (array_key_exists('cost_price', $data) && $data['cost_price'] === '') {
+                    $data['cost_price'] = 0;
+                }
+                if (array_key_exists('sell_price', $data) && $data['sell_price'] === '') {
+                    $data['sell_price'] = null;
                 }
 
                 $data = $this->hydrateLookupNames($data);

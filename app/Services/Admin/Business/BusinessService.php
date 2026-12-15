@@ -99,6 +99,7 @@ class BusinessService
                 'slug' => $slug,
                 'email' => $data['email'] ?? null,
                 'phone' => $data['phone'] ?? null,
+                'pan_no' => $data['pan_no'] ?? null,
                 'address' => $data['address'] ?? null,
                 'status' => $data['status'] ?? 'active',
                 'tenant_id' => $tenant->id,
@@ -144,6 +145,7 @@ class BusinessService
                     'name' => $data['name'],
                     'email' => $data['email'] ?? null,
                     'phone' => $data['phone'] ?? null,
+                    'pan_no' => $data['pan_no'] ?? null,
                     'address' => $data['address'] ?? null,
                     'status' => $data['status'] ?? $business->status,
                 ]);

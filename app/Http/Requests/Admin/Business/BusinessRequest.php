@@ -26,6 +26,7 @@ class BusinessRequest extends FormRequest
             ],
             'email' => ['nullable', 'email', 'max:255', Rule::unique('businesses', 'email')->ignore($businessId),],
             'phone' => ['nullable', 'string', 'max:10'],
+            'pan_no' => ['nullable', 'string', 'max:50'],
             'address' => ['nullable', 'string', 'max:500'],
             'status' => [
                 'nullable',

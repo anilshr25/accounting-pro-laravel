@@ -20,6 +20,7 @@ class BusinessResource extends JsonResource
             'name' => $this->name,
             'email' => $this->email,
             'phone' => $this->phone,
+            'pan_no' => $this->pan_no,
             'address' => $this->address,
             'status' => $this->status,
             'tenant' => [
