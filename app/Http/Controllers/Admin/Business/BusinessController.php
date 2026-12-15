@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin\Business;
 use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\Business\BusinessRequest;
+use App\Jobs\Admin\CreateBusinessJob;
 use App\Services\Admin\Business\BusinessService;
 use Illuminate\Support\Facades\Log;
 
@@ -30,22 +31,24 @@ class BusinessController extends Controller
     public function store(BusinessRequest $request)
     {
         try {
-            $business = $this->business->store($request->validated());
+            $data = $request->validated();
+            $error = $this->business->validateForCreate($data);
 
-            if (! $business) {
+            if ($error) {
                 return response([
                     'status' => 'ERROR',
-                    'message' => 'Business could not be created.',
+                    'message' => $error,
                 ], 422);
             }
 
+            CreateBusinessJob::dispatch($data);
+
             return response([
                 'status' => 'OK',
-                'message' => 'Business created successfully.',
-                'data' => $business,
-            ], 201);
+                'message' => 'Business is being created.',
+            ], 202);
         } catch (\Throwable $ex) {
-            Log::error('Business creation failed', [
+            Log::error('Business creation queueing failed', [
                 'message' => $ex->getMessage(),
                 'trace' => $ex->getTraceAsString(),
             ]);

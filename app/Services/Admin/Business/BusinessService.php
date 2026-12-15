@@ -55,6 +55,29 @@ class BusinessService
         return BusinessResource::collection($business);
     }
 
+    public function validateForCreate(array $data): ?string
+    {
+        $slug = Str::slug($data['name']);
+
+        if ($this->business->where('slug', $slug)->exists()) {
+            return 'Business with this name already exists.';
+        }
+
+        if (! empty($data['tenant_id'])) {
+            $tenant = Tenant::find($data['tenant_id']);
+
+            if (! $tenant) {
+                return 'Selected tenant does not exist.';
+            }
+
+            if ($this->business->where('tenant_id', $tenant->id)->exists()) {
+                return 'Selected tenant is already assigned to a business.';
+            }
+        }
+
+        return null;
+    }
+
     public function store($data)
     {
         return DB::transaction(function () use ($data) {
