@@ -2,10 +2,10 @@
 
 namespace App\Http\Controllers\Tenant\Product;
 
-use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\Product\ProductRequest;
 use App\Services\Tenant\Product\ProductService;
+use Illuminate\Http\Request;
 
 class ProductController extends Controller
 {
@@ -25,8 +25,9 @@ class ProductController extends Controller
     {
         $Product = $this->Product->store($request->validated());
 
-        if ($Product)
+        if ($Product) {
             return response(['status' => 'OK'], 200);
+        }
 
         return response(['status' => 'ERROR'], 500);
     }
@@ -42,16 +43,18 @@ class ProductController extends Controller
     {
         $Product = $this->Product->update($id, $request->validated());
 
-        if ($Product)
+        if ($Product) {
             return response(['status' => 'OK'], 200);
+        }
 
         return response(['status' => 'ERROR'], 500);
     }
 
     public function destroy($id)
     {
-        if ($this->Product->delete($id))
+        if ($this->Product->delete($id)) {
             return response(['status' => 'OK'], 200);
+        }
 
         return response(['status' => 'ERROR'], 500);
     }

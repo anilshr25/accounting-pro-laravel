@@ -2,16 +2,20 @@
 
 namespace App\Models\OwnerUser;
 
+use App\Models\AdminUser\AdminUser;
+use App\Models\Business\Business;
 use App\Models\Domain\Domain;
 use App\Models\Tenant\Tenant;
 use App\Services\Traits\UploadPathTrait;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Laravel\Sanctum\HasApiTokens;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 
 class OwnerUser extends Authenticatable
 {
-    use HasFactory, SoftDeletes, UploadPathTrait;
+    use HasFactory, SoftDeletes, UploadPathTrait, HasApiTokens;
 
     protected $uploadPath = 'owner-user';
 
@@ -55,6 +59,10 @@ class OwnerUser extends Authenticatable
         'doc_three_path',
     ];
 
+    public function approvedBy()
+    {
+        return $this->belongsTo(AdminUser::class, 'approved_by');
+    }
     public function getImagePathAttribute()
     {
         $imagePath = null;
@@ -113,5 +121,17 @@ class OwnerUser extends Authenticatable
     public function domains()
     {
         return $this->hasMany(Domain::class, 'owner_user_id', 'id');
+    }
+
+    public function businesses(): BelongsToMany
+    {
+        return $this->belongsToMany(
+            Business::class,
+            'business_owners',
+            'owner_user_id',
+            'business_id'
+        )
+            ->withPivot('is_primary')
+            ->withTimestamps();
     }
 }

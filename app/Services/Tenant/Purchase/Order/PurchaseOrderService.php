@@ -2,15 +2,18 @@
 
 namespace App\Services\Tenant\Purchase\Order;
 
-use App\Models\Tenant\Purchase\Order\PurchaseOrder;
-use App\Models\Tenant\Purchase\Order\Item\PurchaseOrderItem;
 use App\Http\Resources\Tenant\Purchase\Order\PurchaseOrderResource;
+use App\Models\Tenant\Product\Product;
+use App\Models\Tenant\Purchase\Order\Item\PurchaseOrderItem;
+use App\Models\Tenant\Purchase\Order\PurchaseOrder;
+use App\Services\Tenant\Inventory\StockService;
 use App\Services\Tenant\Ledger\LedgerService;
 use Illuminate\Support\Facades\DB;
 
 class PurchaseOrderService
 {
     protected $purchase_order;
+
     protected $purchaseOrderItem;
 
     public function __construct(
@@ -27,9 +30,10 @@ class PurchaseOrderService
 
         [$startYear] = explode('/', $fiscalYear);
 
-        $mitiFrom = $startYear . '-04-01';
-        $mitiUpto = ($startYear + 1) . '-03-31';
+        $mitiFrom = $startYear.'-04-01';
+        $mitiUpto = ($startYear + 1).'-03-31';
         $purchaseOrder = $this->purchase_order
+            ->with('items.product')
             ->whereBetween('received_date_miti', [$mitiFrom, $mitiUpto])
             ->when($request->filled('supplier_id'), function ($query) use ($request) {
                 $query->where('supplier_id', $request->supplier_id);
@@ -117,11 +121,15 @@ class PurchaseOrderService
                 $items = $data['items'] ?? [];
                 unset($data['items']);
                 $purchase_order = $this->purchase_order->create($data);
-                if (!$purchase_order) {
+                if (! $purchase_order) {
                     return false;
                 }
+                $purchase_order->refresh();
                 $this->syncItems($purchase_order->id, $items);
+                $this->syncProductPrices($items);
                 LedgerService::postPurchaseOrder($purchase_order);
+                StockService::syncPurchaseOrder($purchase_order);
+
                 return $purchase_order;
             });
         } catch (\Exception $ex) {
@@ -131,10 +139,16 @@ class PurchaseOrderService
 
     public function find($id, $resource = false)
     {
-        $purchase_order = $this->purchase_order->find($id);
-        if (!$purchase_order) {
+        $purchase_order = $this->purchase_order
+            ->with([
+                'items.product:id,product_name,product_unit_id,code',
+                'items.product.productUnit:id,name',
+            ])
+            ->find($id);
+        if (! $purchase_order) {
             return null;
         }
+
         return $resource ? new PurchaseOrderResource($purchase_order) : $purchase_order;
     }
 
@@ -143,18 +157,21 @@ class PurchaseOrderService
         try {
             return DB::transaction(function () use ($id, $data) {
                 $purchase_order = $this->find($id);
-                if (!$purchase_order) {
+                if (! $purchase_order) {
                     return false;
                 }
-                $items = $data['items'] ?? [];
+                $items = $data['items'] ?? null;
                 unset($data['items']);
                 $updated = $purchase_order->update($data);
                 if ($updated) {
                     if (is_array($items)) {
                         $this->syncItems($purchase_order->id, $items);
+                        $this->syncProductPrices($items);
                     }
                     LedgerService::postPurchaseOrder($purchase_order);
+                    StockService::syncPurchaseOrder($purchase_order);
                 }
+
                 return $updated;
             });
         } catch (\Exception $ex) {
@@ -169,9 +186,11 @@ class PurchaseOrderService
 
                 $purchaseOrder = $this->find($id);
 
-                if (!$purchaseOrder) {
+                if (! $purchaseOrder) {
                     throw new \Exception('Purchase order not found');
                 }
+
+                StockService::deletePurchaseOrder($purchaseOrder);
 
                 $purchaseOrder->items()->delete();
 
@@ -189,8 +208,6 @@ class PurchaseOrderService
         }
     }
 
-
-
     protected function syncItems($purchaseOrderId, array $items)
     {
         $this->purchaseOrderItem->newQuery()
@@ -203,7 +220,35 @@ class PurchaseOrderService
 
         foreach ($items as $item) {
             $item['purchase_order_id'] = $purchaseOrderId;
+
+            if (! empty($item['product_id']) && empty($item['description'])) {
+                $item['description'] = Product::find($item['product_id'])?->product_name;
+            }
+
             $this->purchaseOrderItem->create($item);
+        }
+    }
+
+    protected function syncProductPrices(array $items): void
+    {
+        foreach ($items as $item) {
+            if (empty($item['product_id'])) {
+                continue;
+            }
+
+            $product = Product::find($item['product_id']);
+
+            if (! $product) {
+                continue;
+            }
+
+            if (isset($item['rate'])) {
+                $product->setCostPriceFromRate((float) $item['rate']);
+            }
+
+            if (isset($item['sell_price']) && $item['sell_price'] !== null) {
+                $product->setSellPrice((float) $item['sell_price']);
+            }
         }
     }
 }

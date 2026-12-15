@@ -2,14 +2,17 @@
 
 namespace App\Services\Tenant\Purchase\Return;
 
-use App\Models\Tenant\Purchase\Return\PurchaseReturn;
+use App\Models\Tenant\Product\Product;
 use App\Models\Tenant\Purchase\Return\Item\PurchaseReturnItem;
+use App\Models\Tenant\Purchase\Return\PurchaseReturn;
+use App\Services\Tenant\Inventory\StockService;
 use App\Services\Tenant\Ledger\LedgerService;
 use Illuminate\Support\Facades\DB;
 
 class PurchaseReturnService
 {
     protected $purchase_return;
+
     protected $purchaseReturnItem;
 
     public function __construct(
@@ -26,15 +29,14 @@ class PurchaseReturnService
 
         [$startYear] = explode('/', $fiscalYear);
 
-        $mitiFrom = $startYear . '-04-01';
-        $mitiUpto = ($startYear + 1) . '-03-31';
+        $mitiFrom = $startYear.'-04-01';
+        $mitiUpto = ($startYear + 1).'-03-31';
         $query = $this->purchase_return
-            ->with(['items', 'supplier'])
+            ->with(['items.product', 'supplier'])
             ->whereBetween('return_miti', [$mitiFrom, $mitiUpto])
             ->when(
                 $request->filled('purchase_return_number'),
-                fn($q) =>
-                $q->where(
+                fn ($q) => $q->where(
                     'purchase_return_number',
                     'like',
                     "%{$request->purchase_return_number}%"
@@ -71,10 +73,10 @@ class PurchaseReturnService
                     });
                 });
             })
-            ->when($request->filled('returned_by'), fn($q) => $q->where('returned_by', 'like', "%{$request->returned_by}%"))
-            ->when($request->filled('status'), fn($q) => $q->where('status', $request->status))
-            ->when($request->filled('return_date'), fn($q) => $q->whereDate('return_date', $request->return_date))
-            ->when($request->filled('return_miti'), fn($q) => $q->whereDate('return_miti', $request->return_miti))
+            ->when($request->filled('returned_by'), fn ($q) => $q->where('returned_by', 'like', "%{$request->returned_by}%"))
+            ->when($request->filled('status'), fn ($q) => $q->where('status', $request->status))
+            ->when($request->filled('return_date'), fn ($q) => $q->whereDate('return_date', $request->return_date))
+            ->when($request->filled('return_miti'), fn ($q) => $q->whereDate('return_miti', $request->return_miti))
             ->when($request->filled('date_from'), function ($query) use ($request) {
                 $query->whereDate('return_date', '>=', $request->date_from);
             })
@@ -101,13 +103,14 @@ class PurchaseReturnService
                 unset($data['items']);
 
                 $purchase_return = $this->purchase_return->create($data);
-                if (!$purchase_return) {
+                if (! $purchase_return) {
                     return false;
                 }
 
                 $this->syncItems($purchase_return->id, $items);
 
                 LedgerService::postPurchaseReturn($purchase_return);
+                StockService::syncPurchaseReturn($purchase_return);
 
                 return $purchase_return;
             });
@@ -118,9 +121,9 @@ class PurchaseReturnService
 
     public function find($id, $resource = false)
     {
-        $purchase_return = $this->purchase_return->with(['items', 'supplier'])->find($id);
+        $purchase_return = $this->purchase_return->with(['items.product', 'supplier'])->find($id);
 
-        if (!$purchase_return) {
+        if (! $purchase_return) {
             return null;
         }
 
@@ -132,11 +135,11 @@ class PurchaseReturnService
         try {
             return DB::transaction(function () use ($id, $data) {
                 $purchase_return = $this->purchase_return->find($id);
-                if (!$purchase_return) {
+                if (! $purchase_return) {
                     return false;
                 }
 
-                $items = $data['items'] ?? [];
+                $items = $data['items'] ?? null;
                 unset($data['items']);
 
                 $updated = $purchase_return->update($data);
@@ -146,6 +149,10 @@ class PurchaseReturnService
                 }
 
                 LedgerService::postPurchaseReturn($purchase_return);
+
+                if ($updated) {
+                    StockService::syncPurchaseReturn($purchase_return);
+                }
 
                 return $updated;
             });
@@ -161,9 +168,11 @@ class PurchaseReturnService
 
                 $purchaseReturn = $this->purchase_return->find($id);
 
-                if (!$purchaseReturn) {
+                if (! $purchaseReturn) {
                     return false;
                 }
+
+                StockService::deletePurchaseReturn($purchaseReturn);
 
                 LedgerService::deleteByReference(
                     'purchase_return',
@@ -177,7 +186,6 @@ class PurchaseReturnService
         }
     }
 
-
     protected function syncItems($purchaseReturnId, array $items)
     {
         $this->purchaseReturnItem->newQuery()
@@ -190,6 +198,11 @@ class PurchaseReturnService
 
         foreach ($items as $item) {
             $item['purchase_return_id'] = $purchaseReturnId;
+
+            if (! empty($item['product_id']) && empty($item['description'])) {
+                $item['description'] = Product::find($item['product_id'])?->product_name;
+            }
+
             $this->purchaseReturnItem->create($item);
         }
     }

@@ -11,11 +11,18 @@ class SalaryResource extends JsonResource
         return [
             'id' => $this->id,
             'employee_id' => $this->employee_id,
+            'employee' => $this->whenLoaded('employee'),
             'month' => $this->month,
+            'amount' => (float) $this->amount,
+            'bonus_amount' => (float) $this->bonus_amount,
+            'deduction_amount' => (float) $this->deduction_amount,
+            'net_salary' => $this->net_salary,
+            'paid_amount' => $this->paid_amount,
+            'remaining_amount' => $this->remaining_amount,
             'payment_date' => $this->payment_date,
             'payment_method' => $this->payment_method,
-            'amount' => $this->amount,
             'status' => $this->status,
+            'payments' => $this->whenLoaded('payments'),
         ];
     }
 }

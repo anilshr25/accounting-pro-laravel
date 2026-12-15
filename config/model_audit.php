@@ -27,6 +27,7 @@ return [
         'purchase_order_item' => [
             'include' => [
                 'purchase_order_id',
+                'product_id',
                 'description',
                 'quantity',
                 'rate',

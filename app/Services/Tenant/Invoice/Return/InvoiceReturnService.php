@@ -2,16 +2,19 @@
 
 namespace App\Services\Tenant\Invoice\Return;
 
+use App\Http\Resources\Tenant\Invoice\Return\InvoiceReturnResource;
 use App\Models\Tenant\Invoice\Return\InvoiceReturn;
 use App\Models\Tenant\Invoice\Return\Item\InvoiceReturnItem;
-use App\Http\Resources\Tenant\Invoice\Return\InvoiceReturnResource;
+use App\Models\Tenant\Product\Product;
+use App\Services\Tenant\Inventory\StockService;
 use App\Services\Tenant\Ledger\LedgerService;
-use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
 
 class InvoiceReturnService
 {
     protected $invoice_return;
+
     protected $InvoiceReturnItem;
 
     public function __construct(
@@ -28,10 +31,10 @@ class InvoiceReturnService
 
         [$startYear] = explode('/', $fiscalYear);
 
-        $mitiFrom = $startYear . '-04-01';
-        $mitiUpto = ($startYear + 1) . '-03-31';
+        $mitiFrom = $startYear.'-04-01';
+        $mitiUpto = ($startYear + 1).'-03-31';
         $invoice = $this->invoice_return
-            ->with('items')
+            ->with('items.product')
             ->whereBetween('return_miti', [$mitiFrom, $mitiUpto])
             ->when($request->filled('customer_id'), function ($query) use ($request) {
                 $query->where('customer_id', $request->customer_id);
@@ -92,13 +95,14 @@ class InvoiceReturnService
                 unset($data['items']);
 
                 $invoice_return = $this->invoice_return->create($data);
-                if (!$invoice_return) {
+                if (! $invoice_return) {
                     return false;
                 }
 
                 $this->syncItems($invoice_return->id, $items);
 
                 LedgerService::postInvoiceReturn($invoice_return);
+                StockService::syncInvoiceReturn($invoice_return);
 
                 return $invoice_return;
             });
@@ -109,9 +113,9 @@ class InvoiceReturnService
 
     public function find($id, $resource = false)
     {
-        $invoice_return = $this->invoice_return->with('items')->find($id);
+        $invoice_return = $this->invoice_return->with('items.product')->find($id);
 
-        if (!$invoice_return) {
+        if (! $invoice_return) {
             return null;
         }
 
@@ -123,11 +127,11 @@ class InvoiceReturnService
         try {
             return DB::transaction(function () use ($id, $data) {
                 $invoice_return = $this->invoice_return->find($id);
-                if (!$invoice_return) {
+                if (! $invoice_return) {
                     return false;
                 }
 
-                $items = $data['items'] ?? [];
+                $items = $data['items'] ?? null;
                 unset($data['items']);
 
                 $updated = $invoice_return->update($data);
@@ -137,6 +141,10 @@ class InvoiceReturnService
                 }
 
                 LedgerService::postInvoiceReturn($invoice_return);
+
+                if ($updated) {
+                    StockService::syncInvoiceReturn($invoice_return);
+                }
 
                 return $updated;
             });
@@ -152,9 +160,10 @@ class InvoiceReturnService
 
                 $invoiceReturn = $this->invoice_return->find($id);
 
-                if (!$invoiceReturn) {
+                if (! $invoiceReturn) {
                     throw new \Exception('Invoice return not found');
                 }
+                StockService::deleteInvoiceReturn($invoiceReturn);
                 LedgerService::deleteByReference(
                     'invoice_return',
                     $invoiceReturn->id
@@ -181,6 +190,11 @@ class InvoiceReturnService
 
         foreach ($items as $item) {
             $item['invoice_return_id'] = $InvoiceReturnId;
+
+            if (! empty($item['product_id']) && empty($item['description'])) {
+                $item['description'] = Product::find($item['product_id'])?->product_name;
+            }
+
             $this->InvoiceReturnItem->create($item);
         }
     }
@@ -204,7 +218,7 @@ class InvoiceReturnService
             ->toArray();
 
         $invoiceReturns = $this->invoice_return
-            ->with('items')
+            ->with('items.product')
             ->whereIn(DB::raw('DATE(return_date)'), $dates)
             ->orderByDesc('return_date')
             ->get()
@@ -244,7 +258,7 @@ class InvoiceReturnService
                 'per_page' => $datesPaginator->perPage(),
                 'to' => $datesPaginator->lastItem(),
                 'total' => $datesPaginator->total(),
-            ]
+            ],
         ];
     }
 }
