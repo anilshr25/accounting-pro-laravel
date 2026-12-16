@@ -25,22 +25,7 @@ class SetSessionCookie
         };
 
         if ($context !== null) {
-            $cookie = match ($context) {
-                'admin' => env(
-                    'ADMIN_SESSION_COOKIE',
-                    'accounting_admin_session'
-                ),
-                'owner' => env(
-                    'OWNER_SESSION_COOKIE',
-                    'accounting_owner_session'
-                ),
-                'user' => env(
-                    'USER_SESSION_COOKIE',
-                    'accounting_user_session'
-                ),
-            };
-
-            config(['session.cookie' => $cookie]);
+            config(['session.cookie' => config("session.context_cookies.$context")]);
         }
 
         return $next($request);

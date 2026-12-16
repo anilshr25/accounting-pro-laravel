@@ -2,13 +2,13 @@
 
 namespace App\Http\Controllers\Tenant\Auth;
 
-use Illuminate\Support\Str;
-use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
-use Illuminate\Support\Facades\Auth;
+use App\Http\Resources\Tenant\Auth\AuthUserResource;
 use App\Services\Tenant\User\UserService;
 use Illuminate\Foundation\Auth\AuthenticatesUsers;
-use App\Http\Resources\Tenant\Auth\AuthUserResource;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Str;
 
 class LoginController extends Controller
 {
@@ -28,14 +28,15 @@ class LoginController extends Controller
         if ($request->token) {
             if ($this->attemptLogin($request)) {
                 $authUser = auth()->guard('web')->user();
-                $user = new \stdClass();
+                $user = new \stdClass;
                 $user->uuid = $authUser->uuid;
                 $user->full_name = $authUser->full_name;
                 $user->user_type_text = $authUser->user_type_text;
                 $user->image_path = $authUser->image_path;
                 $user->token = Str::random('75');
                 $this->user->update($authUser->id, ['last_logged_in' => now()]);
-                return response(["data" => $user], 200);
+
+                return response(['data' => $user], 200);
             } else {
                 return response([
                     'status' => 'NOT_FOUND',
@@ -53,16 +54,18 @@ class LoginController extends Controller
     public function doVerify()
     {
         $user = auth()->guard('web')->user();
-        if (!empty($user)) {
+        if (! empty($user)) {
             return response(['data' => new AuthUserResource($user)], 200);
         }
-        return response(['status' => "Unauthorized"], 401);
+
+        return response(['status' => 'Unauthorized'], 401);
     }
 
     public function username()
     {
-        $field = (filter_var(request()->email, FILTER_VALIDATE_EMAIL) || !request()->email) ? 'email' : 'username';
+        $field = (filter_var(request()->email, FILTER_VALIDATE_EMAIL) || ! request()->email) ? 'email' : 'username';
         request()->merge([$field => request()->email]);
+
         return $field;
     }
 
@@ -79,19 +82,22 @@ class LoginController extends Controller
 
                 return response(['status' => 'OK', 'message' => 'Logout successfully.'], 200);
             }
+
             return response(['status' => 'OK', 'message' => 'Logout successfully.'], 200);
         }
-        return response(['status' => "Unauthorized"], 401);
+
+        return response(['status' => 'Unauthorized'], 401);
     }
 
     protected function passwordResetUrl($token, $email)
     {
-        $url = env('APP_URL');
+        $url = config('app.url');
         $params = [
             'email' => $email,
             'token' => $token,
         ];
-        return $url . '?' . http_build_query($params);
+
+        return $url.'?'.http_build_query($params);
     }
 
     protected function guard()

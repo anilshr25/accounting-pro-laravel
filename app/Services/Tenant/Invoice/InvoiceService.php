@@ -6,10 +6,10 @@ use App\Http\Resources\Tenant\Invoice\InvoiceResource;
 use App\Models\Tenant\Invoice\Invoice;
 use App\Models\Tenant\Invoice\Item\InvoiceItem;
 use App\Models\Tenant\Product\Product;
+use App\Repositories\InvoiceStockRepository;
 use App\Services\Tenant\Inventory\StockService;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 
 // use App\Helpers\IdHelper;
 
@@ -19,7 +19,7 @@ class InvoiceService
 
     protected $invoiceItem;
 
-    public function __construct(Invoice $invoice, InvoiceItem $invoiceItem)
+    public function __construct(Invoice $invoice, InvoiceItem $invoiceItem, private readonly InvoiceStockRepository $stock)
     {
         $this->invoice = $invoice;
         $this->invoiceItem = $invoiceItem;
@@ -101,27 +101,22 @@ class InvoiceService
 
     public function store($data)
     {
-        try {
-            return DB::transaction(function () use ($data) {
-                $items = $data['items'] ?? [];
-                unset($data['items']);
+        return DB::transaction(function () use ($data) {
+            $items = $data['items'] ?? [];
+            unset($data['items']);
 
-                $invoice = $this->invoice->create($data);
+            $this->stock->lockProducts($items);
+            $invoice = $this->invoice->create($data);
 
-                if (is_array($items)) {
-                    $this->syncItems($invoice->id, $items);
-                }
+            if (is_array($items)) {
+                $this->syncItems($invoice->id, $items, false);
+            }
 
-                $invoice->load('items');
-                StockService::syncInvoice($invoice);
+            $invoice->load('items');
+            StockService::syncInvoice($invoice);
 
-                return $invoice;
-            });
-        } catch (ValidationException $ex) {
-            throw $ex;
-        } catch (\Exception $ex) {
-            return false;
-        }
+            return $invoice;
+        }, 3);
     }
 
     public function find($id, $resource = false)
@@ -137,54 +132,40 @@ class InvoiceService
 
     public function update($id, $data)
     {
-        try {
-            return DB::transaction(function () use ($id, $data) {
-                // $id = IdHelper::decode($id);
-                $invoice = $this->find($id);
-                if (! $invoice) {
-                    return false;
+        return DB::transaction(function () use ($id, $data) {
+            $invoice = $this->stock->lockInvoice($id, $data['items'] ?? []);
+            $items = $data['items'] ?? null;
+            unset($data['items']);
+            $updated = $invoice->update($data);
+            if ($updated) {
+                if (is_array($items)) {
+                    $this->syncItems($invoice->id, $items);
                 }
-                $items = $data['items'] ?? null;
-                unset($data['items']);
-                $updated = $invoice->update($data);
-                if ($updated) {
-                    if (is_array($items)) {
-                        $this->syncItems($invoice->id, $items);
-                    }
-                    StockService::syncInvoice($invoice);
-                }
+                StockService::syncInvoice($invoice);
+            }
 
-                return $updated;
-            });
-        } catch (ValidationException $ex) {
-            throw $ex;
-        } catch (\Exception $ex) {
-            return false;
-        }
+            return $updated;
+        }, 3);
     }
 
     public function delete($id)
     {
-        try {
-            // $id = IdHelper::decode($id);
-            $invoice = $this->find($id);
-            if (! $invoice) {
-                return false;
-            }
+        return DB::transaction(function () use ($id) {
+            $invoice = $this->stock->lockInvoice($id);
             StockService::deleteInvoice($invoice);
 
-            return $invoice->delete();
-        } catch (\Exception $ex) {
-            return false;
-        }
+            return $invoice->deleteOrFail();
+        }, 3);
     }
 
-    protected function syncItems($invoiceId, array $items)
+    protected function syncItems($invoiceId, array $items, bool $replace = true)
     {
         // $invoiceId = IdHelper::decode($invoiceId);
-        $this->invoiceItem->newQuery()
-            ->where('invoice_id', $invoiceId)
-            ->delete();
+        if ($replace) {
+            $this->invoiceItem->newQuery()
+                ->where('invoice_id', $invoiceId)
+                ->delete();
+        }
 
         if (empty($items)) {
             return;

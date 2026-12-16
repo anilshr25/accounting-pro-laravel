@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Stancl\JobPipeline\JobPipeline;
@@ -99,6 +101,12 @@ class TenancyServiceProvider extends ServiceProvider
 
     public function boot()
     {
+        // Retries can skip JobProcessed and JobFailed. Start the next worker loop centrally.
+        Queue::looping(static function () {
+            if (tenancy()->initialized) {
+                tenancy()->end();
+            }
+        });
         $this->bootEvents();
         $this->mapRoutes();
 
@@ -147,7 +155,7 @@ class TenancyServiceProvider extends ServiceProvider
         ];
 
         foreach (array_reverse($tenancyMiddleware) as $middleware) {
-            $this->app[\Illuminate\Contracts\Http\Kernel::class]->prependToMiddlewarePriority($middleware);
+            $this->app[Kernel::class]->prependToMiddlewarePriority($middleware);
         }
     }
 }

@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Models\OwnerUser\OwnerUser;
 use App\Models\Tenant\Tenant;
 use App\Models\User\User;
+use App\Tenancy\TenantContext;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -39,6 +40,10 @@ class InitializeTenantFromToken
                 'status' => 'NO_BUSINESS_SELECTED',
                 'message' => 'Please select a business first.',
             ], 400);
+        }
+
+        if ($request->hasHeader('X-Selected-Business') && $request->header('X-Selected-Business') !== (string) $tenantId) {
+            return response()->json(['message' => 'Business changed. Refresh before continuing.'], 409);
         }
 
         if ($user instanceof OwnerUser) {
@@ -81,11 +86,7 @@ class InitializeTenantFromToken
                 ], 404);
             }
 
-            tenancy()->initialize($tenant);
-
-            $request->attributes->set('tenant', $tenant);
-
-            return $next($request);
+            return TenantContext::handle($tenant, $request, $next);
         }
 
         if ($user instanceof User) {
@@ -139,11 +140,7 @@ class InitializeTenantFromToken
                 ], 404);
             }
 
-            tenancy()->initialize($tenant);
-
-            $request->attributes->set('tenant', $tenant);
-
-            return $next($request);
+            return TenantContext::handle($tenant, $request, $next);
         }
 
         return response()->json([

@@ -128,7 +128,7 @@ class AppMFAController extends Controller
         $qrCodeUrl = $this->authenticator->getQRCodeUrl(
             $authUser->email,
             $secret,
-            $authUser->organisation->display_name ?? env('APP_NAME')
+            $authUser->organisation->display_name ?? config('app.name')
         );
 
         return response([

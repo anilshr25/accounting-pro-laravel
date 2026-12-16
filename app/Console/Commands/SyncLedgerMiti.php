@@ -2,9 +2,10 @@
 
 namespace App\Console\Commands;
 
-use Illuminate\Console\Command;
-use App\Models\Tenant\Tenant;
 use App\Models\Tenant\Ledger\Ledger;
+use App\Models\Tenant\Tenant;
+use App\Tenancy\TenantContext;
+use Illuminate\Console\Command;
 
 class SyncLedgerMiti extends Command
 {
@@ -27,45 +28,46 @@ class SyncLedgerMiti extends Command
      */
     public function handle(): int
     {
-        Tenant::all()->each(function ($tenant) {
+        Tenant::query()->lazyById(100)->each(function ($tenant) {
 
-            tenancy()->initialize($tenant);
+            TenantContext::run($tenant, function () use ($tenant) {
 
-            $this->info("Syncing tenant: {$tenant->id}");
+                $this->info("Syncing tenant: {$tenant->id}");
 
-            Ledger::with('reference')
-                ->chunkById(500, function ($ledgers) {
+                Ledger::with('reference')
+                    ->chunkById(500, function ($ledgers) {
 
-                    foreach ($ledgers as $ledger) {
+                        foreach ($ledgers as $ledger) {
 
-                        if (!$ledger->reference) {
-                            $this->error("Reference not found");
-                            continue;
+                            if (! $ledger->reference) {
+                                $this->error('Reference not found');
+
+                                continue;
+                            }
+
+                            $miti = match ($ledger->reference_type) {
+                                'invoice' => $ledger->reference->invoice_miti ?? null,
+                                'invoice_return' => $ledger->reference->return_miti ?? null,
+                                'purchase_order' => $ledger->reference->received_date_miti ?? null,
+                                'purchase_return' => $ledger->reference->return_miti ?? null,
+                                'payment' => $ledger->reference->miti ?? null,
+                                'credit' => $ledger->reference->miti ?? null,
+                                'cheque' => $ledger->reference->miti ?? null,
+                                default => null,
+                            };
+
+                            $this->info('Miti: '.($miti ?? 'NULL'));
+
+                            if ($miti) {
+                                $ledger->miti = $miti;
+                                $ledger->save();
+
+                                $this->info("Updated ledger {$ledger->id}");
+                            }
                         }
+                    });
 
-                        $miti = match ($ledger->reference_type) {
-                            'invoice'         => $ledger->reference->invoice_miti ?? null,
-                            'invoice_return'  => $ledger->reference->return_miti ?? null,
-                            'purchase_order'  => $ledger->reference->received_date_miti ?? null,
-                            'purchase_return' => $ledger->reference->return_miti ?? null,
-                            'payment'         => $ledger->reference->miti ?? null,
-                            'credit'          => $ledger->reference->miti ?? null,
-                            'cheque'          => $ledger->reference->miti ?? null,
-                            default           => null,
-                        };
-
-                        $this->info("Miti: " . ($miti ?? 'NULL'));
-
-                        if ($miti) {
-                            $ledger->miti = $miti;
-                            $ledger->save();
-
-                            $this->info("Updated ledger {$ledger->id}");
-                        }
-                    }
-                });
-
-            tenancy()->end();
+            });
         });
 
         $this->info('Ledger miti synchronized successfully.');

@@ -50,6 +50,7 @@ use App\Http\Controllers\Tenant\Scheme\Payment\SchemePaymentController;
 use App\Http\Controllers\Tenant\Scheme\SchemeController;
 use App\Http\Controllers\Tenant\Supplier\SupplierController;
 use App\Http\Controllers\User\UserController;
+use App\Http\Middleware\FinancialWrite;
 use App\Http\Middleware\RequireActiveAccount;
 use App\Models\Tenant\Notification\Notification;
 use Illuminate\Support\Facades\Route;
@@ -108,17 +109,22 @@ Route::prefix('api/mobile')
             $route->get('cheque', [ChequeController::class, 'index'])
                 ->middleware('permission.type:cheque,view');
             $route->post('cheque', [ChequeController::class, 'store'])
-                ->middleware('permission.type:cheque,create');
+                ->middleware('permission.type:cheque,create')
+                ->middleware(FinancialWrite::class.':cheque');
             $route->get('cheque/{id}', [ChequeController::class, 'show'])
                 ->middleware('permission.type:cheque,view');
             $route->post('cheque/{id}/clear', [ChequeController::class, 'chequeClear'])
-                ->middleware('permission.type:cheque,clear');
+                ->middleware('permission.type:cheque,clear')
+                ->middleware(FinancialWrite::class.':cheque');
             $route->post('cheque/{id}/cancel', [ChequeController::class, 'chequeCancel'])
-                ->middleware('permission.type:cheque,cancel');
+                ->middleware('permission.type:cheque,cancel')
+                ->middleware(FinancialWrite::class.':cheque');
             $route->put('cheque/{id}', [ChequeController::class, 'update'])
-                ->middleware('permission.type:cheque,update');
+                ->middleware('permission.type:cheque,update')
+                ->middleware(FinancialWrite::class.':cheque');
             $route->delete('cheque/{id}', [ChequeController::class, 'destroy'])
-                ->middleware('permission.type:cheque,delete');
+                ->middleware('permission.type:cheque,delete')
+                ->middleware(FinancialWrite::class.':cheque');
 
             $route->get('credit', [CreditController::class, 'index'])
                 ->middleware('permission.type:credit,view');
@@ -160,13 +166,16 @@ Route::prefix('api/mobile')
             $route->get('invoice/date-wise-summary', [InvoiceController::class, 'dateWiseSummary'])
                 ->middleware('permission.type:sales,view');
             $route->post('invoice', [InvoiceController::class, 'store'])
-                ->middleware('permission.type:sales,create');
+                ->middleware('permission.type:sales,create')
+                ->middleware(FinancialWrite::class.':invoice');
             $route->get('invoice/{id}', [InvoiceController::class, 'show'])
                 ->middleware('permission.type:sales,view');
             $route->put('invoice/{id}', [InvoiceController::class, 'update'])
-                ->middleware('permission.type:sales,update');
+                ->middleware('permission.type:sales,update')
+                ->middleware(FinancialWrite::class.':invoice');
             $route->delete('invoice/{id}', [InvoiceController::class, 'destroy'])
-                ->middleware('permission.type:sales,delete');
+                ->middleware('permission.type:sales,delete')
+                ->middleware(FinancialWrite::class.':invoice');
 
             $route->get('invoice-item', [InvoiceItemController::class, 'index'])
                 ->middleware('permission.type:sales,view');
@@ -185,13 +194,16 @@ Route::prefix('api/mobile')
             $route->get('payment', [PaymentController::class, 'index'])
                 ->middleware('permission.type:payment,view');
             $route->post('payment', [PaymentController::class, 'store'])
-                ->middleware('permission.type:payment,create');
+                ->middleware('permission.type:payment,create')
+                ->middleware(FinancialWrite::class.':payment');
             $route->get('payment/{id}', [PaymentController::class, 'show'])
                 ->middleware('permission.type:payment,view');
             $route->put('payment/{id}', [PaymentController::class, 'update'])
-                ->middleware('permission.type:payment,update');
+                ->middleware('permission.type:payment,update')
+                ->middleware(FinancialWrite::class.':payment');
             $route->delete('payment/{id}', [PaymentController::class, 'destroy'])
-                ->middleware('permission.type:payment,delete');
+                ->middleware('permission.type:payment,delete')
+                ->middleware(FinancialWrite::class.':payment');
 
             $route->get('purchase-order', [PurchaseOrderController::class, 'index'])
                 ->middleware('permission.type:purchase,view');

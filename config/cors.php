@@ -1,5 +1,8 @@
 <?php
 
+$local = in_array(env('APP_ENV'), ['local', 'testing'], true);
+$origins = array_map('trim', explode(',', (string) env('CORS_ALLOWED_ORIGINS', $local ? '*' : '')));
+
 return [
 
     /*
@@ -19,7 +22,8 @@ return [
 
     'allowed_methods' => ['*'],
 
-    'allowed_origins' => ['*'],
+    'allowed_origins' => array_values(array_filter($origins, static fn ($origin) => $origin !== ''
+        && ($local || preg_match('~^https://[a-z0-9.-]+(:[0-9]+)?$~iD', $origin)))),
 
     'allowed_origins_patterns' => [],
 

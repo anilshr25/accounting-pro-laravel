@@ -57,4 +57,24 @@ class BusinessReportsTest extends TestCase
         $this->assertSame(2, $data['meta']['total']);
         $this->assertSame(['2084-03-31', '2083-04-01'], array_column($data['data']->resolve(), 'miti'));
     }
+
+    public function test_ledger_date_filters_use_inclusive_indexable_comparisons(): void
+    {
+        DB::statement('create table ledgers (id integer primary key,date text,miti text,party_id integer,party_type text,reference_id integer,reference_type text,debit real,credit real,deleted_at text)');
+        foreach (['2026-12-14', '2026-12-15', '2026-12-16', '2026-12-17'] as $date) {
+            DB::table('ledgers')->insert(['date' => $date, 'miti' => '2083-09-01']);
+        }
+        DB::enableQueryLog();
+        foreach ([
+            [['date' => '2026-12-16'], [3]],
+            [['date_from' => '2026-12-15', 'date_upto' => '2026-12-16'], [3, 2]],
+        ] as [$filters,$ids]) {
+            $request = Request::create('/api/ledger', 'GET', $filters + ['fiscal_year' => '2083/84']);
+            $report = app(LedgerService::class)->paginate($request);
+            $this->assertSame($ids, array_column($report['data']->resolve(), 'id'));
+        }
+        foreach (DB::getQueryLog() as $query) {
+            $this->assertStringNotContainsString('strftime(', strtolower($query['query']));
+        }
+    }
 }

@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Models\OwnerUser\OwnerUser;
 use App\Models\Tenant\Tenant;
 use App\Models\User\User;
+use App\Tenancy\TenantContext;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -130,10 +131,6 @@ class InitializeTenantFromSession
             ], 404);
         }
 
-        tenancy()->initialize($tenant);
-
-        $request->attributes->set('tenant', $tenant);
-
-        return $next($request);
+        return TenantContext::handle($tenant, $request, $next);
     }
 }
