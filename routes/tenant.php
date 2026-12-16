@@ -153,11 +153,16 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
     $route->delete('customer/{id}', [CustomerController::class, 'destroy'])
         ->middleware('permission.type:customer,delete');
 
-    $route->get('daybook', [DaybookController::class, 'index']);
-    $route->post('daybook', [DaybookController::class, 'store']);
-    $route->get('daybook/{id}', [DaybookController::class, 'show']);
-    $route->put('daybook/{id}', [DaybookController::class, 'update']);
-    $route->delete('daybook/{id}', [DaybookController::class, 'destroy']);
+    $route->get('daybook', [DaybookController::class, 'index'])
+        ->middleware('permission.type:daybook,view');
+    $route->post('daybook', [DaybookController::class, 'store'])
+        ->middleware('permission.type:daybook,create');
+    $route->get('daybook/{id}', [DaybookController::class, 'show'])
+        ->middleware('permission.type:daybook,view');
+    $route->put('daybook/{id}', [DaybookController::class, 'update'])
+        ->middleware('permission.type:daybook,update');
+    $route->delete('daybook/{id}', [DaybookController::class, 'destroy'])
+        ->middleware('permission.type:daybook,delete');
 
     $route->get('invoice', [InvoiceController::class, 'index'])
         ->middleware('permission.type:sales,view');
@@ -183,7 +188,8 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
     $route->delete('invoice-item/{id}', [InvoiceItemController::class, 'destroy'])
         ->middleware('permission.type:sales,delete');
 
-    $route->post('ledger/adjustment', [LedgerAdjustmentController::class, 'adjust']);
+    $route->post('ledger/adjustment', [LedgerAdjustmentController::class, 'adjust'])
+        ->middleware('permission.type:ledger,adjust');
 
     $route->get('payment', [PaymentController::class, 'index'])
         ->middleware('permission.type:payment,view');
@@ -377,11 +383,15 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
     $route->delete('procurement-item/{id}', [ProcurementItemController::class, 'destroy'])
         ->middleware('permission.type:procurement,delete');
 
-    $route->get('dashboard', [DashboardController::class, 'index']);
-    $route->get('/dashboard/graph', [DashboardController::class, 'graph']);
+    $route->get('dashboard', [DashboardController::class, 'index'])
+        ->middleware('permission.type:report,view');
+    $route->get('/dashboard/graph', [DashboardController::class, 'graph'])
+        ->middleware('permission.type:report,view');
 
-    $route->get('ledger', [LedgerController::class, 'index']);
-    $route->get('/ledger/export/pdf', [LedgerController::class, 'exportPdf']);
+    $route->get('ledger', [LedgerController::class, 'index'])
+        ->middleware('permission.type:ledger,view');
+    $route->get('/ledger/export/pdf', [LedgerController::class, 'exportPdf'])
+        ->middleware('permission.type:ledger,view');
 
     $route->get('employee', [EmployeeController::class, 'index'])
         ->middleware('permission.type:employee,view');
@@ -394,11 +404,16 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
     $route->delete('employee/{id}', [EmployeeController::class, 'destroy'])
         ->middleware('permission.type:employee,delete');
 
-    $route->get('attendance', [AttendanceController::class, 'index']);
-    $route->post('attendance', [AttendanceController::class, 'store']);
-    $route->get('attendance/{id}', [AttendanceController::class, 'show']);
-    $route->put('attendance/{id}', [AttendanceController::class, 'update']);
-    $route->delete('attendance/{id}', [AttendanceController::class, 'destroy']);
+    $route->get('attendance', [AttendanceController::class, 'index'])
+        ->middleware('permission.type:attendance,view');
+    $route->post('attendance', [AttendanceController::class, 'store'])
+        ->middleware('permission.type:attendance,create');
+    $route->get('attendance/{id}', [AttendanceController::class, 'show'])
+        ->middleware('permission.type:attendance,view');
+    $route->put('attendance/{id}', [AttendanceController::class, 'update'])
+        ->middleware('permission.type:attendance,update');
+    $route->delete('attendance/{id}', [AttendanceController::class, 'destroy'])
+        ->middleware('permission.type:attendance,delete');
 
     $route->get('salary', [SalaryController::class, 'index'])
         ->middleware('permission.type:salary,view');
@@ -549,13 +564,20 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
     $route->delete('kye-service/{id}', [KyeServiceController::class, 'destroy'])
         ->middleware('permission.type:kye,delete');
 
-    $route->get('payroll', [PayrollController::class, 'index']);
-    $route->get('sales-report', [SalesReportController::class, 'index']);
-    $route->get('bank-loan-report', [LoanReportController::class, 'index']);
-    $route->get('credit-report', [CreditReportController::class, 'index']);
-    $route->get('purchase-report', [PurchaseReportController::class, 'index']);
-    $route->get('cheque-report', [ChequeReportController::class, 'index']);
-    $route->get('payment-report', [PaymentReportController::class, 'index']);
+    $route->get('payroll', [PayrollController::class, 'index'])
+        ->middleware('permission.type:payroll,view');
+    $route->get('sales-report', [SalesReportController::class, 'index'])
+        ->middleware('permission.type:report,view');
+    $route->get('bank-loan-report', [LoanReportController::class, 'index'])
+        ->middleware('permission.type:report,view');
+    $route->get('credit-report', [CreditReportController::class, 'index'])
+        ->middleware('permission.type:report,view');
+    $route->get('purchase-report', [PurchaseReportController::class, 'index'])
+        ->middleware('permission.type:report,view');
+    $route->get('cheque-report', [ChequeReportController::class, 'index'])
+        ->middleware('permission.type:report,view');
+    $route->get('payment-report', [PaymentReportController::class, 'index'])
+        ->middleware('permission.type:report,view');
 
     $route->get('/notifications', function () {
         return Notification::latest()->get();

@@ -2,12 +2,13 @@
 
 namespace App\Services\Role;
 
+use App\Helpers\TenantAccessService;
 use App\Http\Resources\Role\RoleResource;
 use App\Models\Role\Role;
+use App\Repositories\StaffMembershipRepository;
 use App\Services\Service;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
-
 
 class RoleService extends Service
 {
@@ -18,9 +19,22 @@ class RoleService extends Service
         $this->role = $role;
     }
 
+    private function visibleRoles()
+    {
+        $tenant = null;
+        if (! request()->is('api/admin/*')) {
+            $access = app(TenantAccessService::class);
+            $tenant = $access->selectedTenantId(request());
+            abort_unless($tenant, 403);
+            $access->ensureCallerCanAccessTenant($tenant);
+        }
+
+        return app(StaffMembershipRepository::class)->visibleRoles($tenant);
+    }
+
     public function paginate($request, $limit = 25)
     {
-        $roles = $this->role
+        $roles = $this->visibleRoles()
             ->with('permissions')
             ->when($request->filled('tenant_id'), function ($query) use ($request) {
                 $query->where('tenant_id', $request->tenant_id);
@@ -29,11 +43,11 @@ class RoleService extends Service
                 $query->where(
                     'name',
                     'like',
-                    '%' . $request->name . '%'
+                    '%'.$request->name.'%'
                 );
             })
             ->orderByDesc('id')
-            ->paginate($limit);
+            ->paginate(max(1, min(100, $limit)));
 
         return RoleResource::collection($roles);
     }
@@ -51,7 +65,7 @@ class RoleService extends Service
                 if (! $tenantExists) {
                     throw ValidationException::withMessages([
                         'tenant_id' => [
-                            'The selected business does not exist.'
+                            'The selected business does not exist.',
                         ],
                     ]);
                 }
@@ -67,7 +81,6 @@ class RoleService extends Service
 
         } catch (ValidationException $ex) {
             throw $ex;
-
         } catch (\Exception $ex) {
             return false;
         }
@@ -75,11 +88,11 @@ class RoleService extends Service
 
     public function find($id, $resource = true)
     {
-        $role = $this->role
+        $role = $this->visibleRoles()
             ->with('permissions')
             ->find($id);
 
-        if (!$role) {
+        if (! $role) {
             return null;
         }
 
@@ -94,7 +107,7 @@ class RoleService extends Service
 
             $role = $this->find($id, false);
 
-            if (!$role) {
+            if (! $role) {
                 return false;
             }
 
@@ -113,7 +126,7 @@ class RoleService extends Service
 
             $role = $this->find($id, false);
 
-            if (!$role) {
+            if (! $role) {
                 return false;
             }
 
@@ -129,7 +142,7 @@ class RoleService extends Service
 
             $role = $this->find($roleId, false);
 
-            if (!$role) {
+            if (! $role) {
                 return false;
             }
 
@@ -143,11 +156,11 @@ class RoleService extends Service
 
     public function permissions($roleId)
     {
-        $role = $this->role
+        $role = $this->visibleRoles()
             ->with('permissions')
             ->find($roleId);
 
-        if (!$role) {
+        if (! $role) {
             return null;
         }
 

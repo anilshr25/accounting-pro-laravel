@@ -2,7 +2,7 @@
 
 namespace App\Jobs\Admin;
 
-use App\Services\Admin\Business\BusinessService;
+use App\Services\BusinessApplicationService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -19,25 +19,17 @@ class CreateBusinessJob implements ShouldQueue
 
     public int $timeout = 300;
 
-    public function __construct(public array $data)
-    {
-    }
+    public function __construct(public array $data) {}
 
     public function backoff(): array
     {
         return [10, 30, 60];
     }
 
-    public function handle(BusinessService $businessService): void
+    // Compatibility for portal jobs already queued before the shared reservation workflow.
+    public function handle(BusinessApplicationService $applications): void
     {
-        $business = $businessService->store($this->data);
-
-        if (! $business) {
-            Log::warning('Queued business creation was skipped.', [
-                'name' => $this->data['name'] ?? null,
-                'tenant_id' => $this->data['tenant_id'] ?? null,
-            ]);
-        }
+        $applications->createFromPortal(null, $this->data);
     }
 
     public function failed(?Throwable $exception): void

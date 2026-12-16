@@ -3,8 +3,8 @@
 namespace App\Http\Middleware;
 
 use App\Models\OwnerUser\OwnerUser;
-use App\Models\User\User;
 use App\Models\Tenant\Tenant;
+use App\Models\User\User;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -19,6 +19,10 @@ class InitializeTenantFromSession
     ): Response {
         $tenantId = $request->session()->get('tenant_id');
 
+        if ($request->hasHeader('X-Selected-Business') && $request->header('X-Selected-Business') !== $tenantId) {
+            return response()->json(['message' => 'Business changed. Refresh before continuing.'], 409);
+        }
+
         if (! $tenantId) {
             return response()->json([
                 'status' => 'NO_TENANT',
@@ -30,7 +34,7 @@ class InitializeTenantFromSession
 
             $owner = Auth::guard('owner')->user();
 
-            if (! $owner instanceof OwnerUser) {
+            if (! $owner instanceof OwnerUser || ! $owner->is_active) {
                 return response()->json([
                     'status' => 'UNAUTHORIZED',
                     'message' => 'Invalid authenticated user.',
@@ -53,6 +57,7 @@ class InitializeTenantFromSession
                     'businesses.tenant_id',
                     $tenantId
                 )
+                ->whereNull('businesses.deleted_at')
                 ->where(
                     'businesses.status',
                     'active'
@@ -69,7 +74,7 @@ class InitializeTenantFromSession
 
             $user = Auth::guard('user')->user();
 
-            if (! $user instanceof User) {
+            if (! $user instanceof User || ! $user->is_active) {
                 return response()->json([
                     'status' => 'UNAUTHORIZED',
                     'message' => 'Invalid authenticated user.',
@@ -96,6 +101,7 @@ class InitializeTenantFromSession
                     'tenant_user.is_active',
                     true
                 )
+                ->whereNull('businesses.deleted_at')
                 ->where(
                     'businesses.status',
                     'active'

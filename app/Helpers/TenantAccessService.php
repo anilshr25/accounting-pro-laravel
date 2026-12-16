@@ -33,7 +33,12 @@ class TenantAccessService
         }
 
         if (auth('owner')->check() || auth('user')->check()) {
-            return session('tenant_id');
+            $selected = session('tenant_id');
+            if ($request->hasHeader('X-Selected-Business') && $request->header('X-Selected-Business') !== $selected) {
+                abort(409, 'Business changed. Refresh before continuing.');
+            }
+
+            return $selected;
         }
 
         return null;
@@ -50,7 +55,7 @@ class TenantAccessService
             ?? auth('owner')->user()
             ?? auth('user')->user();
 
-        if (! $caller) {
+        if (! $caller || ! $caller->is_active) {
             throw ValidationException::withMessages([
                 'auth' => ['Authentication required.'],
             ]);
@@ -74,6 +79,7 @@ class TenantAccessService
                     'businesses.tenant_id',
                     $tenantId
                 )
+                ->whereNull('businesses.deleted_at')
                 ->where(
                     'businesses.status',
                     'active'
@@ -113,6 +119,7 @@ class TenantAccessService
                     'tenant_user.is_active',
                     true
                 )
+                ->whereNull('businesses.deleted_at')
                 ->where(
                     'businesses.status',
                     'active'

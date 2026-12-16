@@ -3,47 +3,20 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Auth\LoginRequest;
 use App\Models\OwnerUser\OwnerUser;
 use App\Models\User\User;
+use App\Services\LoginVerification;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
-use ReCaptcha\ReCaptcha;
-use Illuminate\Support\Facades\Log;
 
 class LoginController extends Controller
 {
-    public function checkVerificationEnabled(Request $request)
+    public function checkVerificationEnabled(LoginRequest $request, LoginVerification $verification)
     {
-        $request->validate([
-            'token' => ['required', 'string'],
-            'email' => ['required', 'string'],
-            'password' => ['required', 'string'],
-        ]);
-
-        $recaptcha = new ReCaptcha(
-            config('recaptcha.secret_key')
-        );
-
-        $response = $recaptcha->verify(
-            $request->token
-        );
-
-        if (! $response->isSuccess()) {
-
-            Log::error('Verification reCAPTCHA failed', [
-                'errors' => $response->getErrorCodes(),
-            ]);
-
-            return response([
-                'status' => 'ERROR',
-                'message' => [
-                    'Something went wrong in recaptcha !!'
-                ],
-
-                'recaptcha_errors' => $response->getErrorCodes(),
-
-            ], 500);
+        if (! $verification->validCaptcha($request->token)) {
+            return response(['status' => 'ERROR', 'message' => 'Please retry verification.'], 422);
         }
 
         $email = $request->email;
@@ -60,30 +33,12 @@ class LoginController extends Controller
                 ], 200);
             }
 
-            if (
-                $owner->is_email_authentication_enabled &&
-                ! $owner->is_mfa_enabled
-            ) {
-                $this->sendEmailVerificationCode($owner);
+            $verification->ensurePasswordLoginAllowed(
+                (bool) $owner->is_email_authentication_enabled,
+                (bool) $owner->is_mfa_enabled,
+            );
 
-                return response([
-                    'status' => 'EMAIL_VERIFICATION_REQUIRED',
-                    'message' => 'Verification code has been sent to your email.',
-                    'data' => [
-                        'id' => $owner->id,
-                        'name' => trim(
-                            $owner->first_name . ' ' . $owner->last_name
-                        ),
-                        'email' => $owner->email,
-                        'user_type' => 'owner',
-                        'is_login_verified' => (bool) $owner->is_login_verified,
-                        'is_mfa_enabled' => (bool) $owner->is_mfa_enabled,
-                        'is_email_authentication_enabled' =>
-                        (bool) $owner->is_email_authentication_enabled,
-                        'is_active' => (bool) $owner->is_active,
-                    ],
-                ], 200);
-            }
+            $verification->issue($request->token, $email, 'owner', $owner->id);
 
             return response([
                 'status' => 'OK',
@@ -91,14 +46,13 @@ class LoginController extends Controller
                 'data' => [
                     'id' => $owner->id,
                     'name' => trim(
-                        $owner->first_name . ' ' . $owner->last_name
+                        $owner->first_name.' '.$owner->last_name
                     ),
                     'email' => $owner->email,
                     'user_type' => 'owner',
                     'is_login_verified' => (bool) $owner->is_login_verified,
                     'is_mfa_enabled' => (bool) $owner->is_mfa_enabled,
-                    'is_email_authentication_enabled' =>
-                    (bool) $owner->is_email_authentication_enabled,
+                    'is_email_authentication_enabled' => (bool) $owner->is_email_authentication_enabled,
                     'is_active' => (bool) $owner->is_active,
                 ],
             ], 200);
@@ -115,28 +69,12 @@ class LoginController extends Controller
                 ], 200);
             }
 
-            if (
-                $user->is_email_authentication_enabled &&
-                ! $user->is_mfa_enabled
-            ) {
-                $this->sendEmailVerificationCode($user);
+            $verification->ensurePasswordLoginAllowed(
+                (bool) $user->is_email_authentication_enabled,
+                (bool) $user->is_mfa_enabled,
+            );
 
-                return response([
-                    'status' => 'EMAIL_VERIFICATION_REQUIRED',
-                    'message' => 'Verification code has been sent to your email.',
-                    'data' => [
-                        'id' => $user->id,
-                        'name' => $user->name,
-                        'email' => $user->email,
-                        'user_type' => 'user',
-                        'is_login_verified' => (bool) $user->is_login_verified,
-                        'is_mfa_enabled' => (bool) $user->is_mfa_enabled,
-                        'is_email_authentication_enabled' =>
-                        (bool) $user->is_email_authentication_enabled,
-                        'is_active' => (bool) $user->is_active,
-                    ],
-                ], 200);
-            }
+            $verification->issue($request->token, $email, 'user', $user->id);
 
             return response([
                 'status' => 'OK',
@@ -148,8 +86,7 @@ class LoginController extends Controller
                     'user_type' => 'user',
                     'is_login_verified' => (bool) $user->is_login_verified,
                     'is_mfa_enabled' => (bool) $user->is_mfa_enabled,
-                    'is_email_authentication_enabled' =>
-                    (bool) $user->is_email_authentication_enabled,
+                    'is_email_authentication_enabled' => (bool) $user->is_email_authentication_enabled,
                     'is_active' => (bool) $user->is_active,
                 ],
             ], 200);
@@ -158,18 +95,17 @@ class LoginController extends Controller
         return response([
             'status' => 'NOT_FOUND',
             'message' => [
-                'The provided credentials are incorrect.'
+                'The provided credentials are incorrect.',
             ],
         ], 200);
     }
 
-    public function login(Request $request)
+    public function login(LoginRequest $request, LoginVerification $verification)
     {
-        $request->validate([
-            'token' => ['required', 'string'],
-            'email' => ['required', 'string'],
-            'password' => ['required', 'string'],
-        ]);
+        $proof = $verification->consume($request->token, $request->email);
+        if (! $proof) {
+            return response(['status' => 'ERROR', 'message' => 'Please verify your login again.'], 403);
+        }
 
         $email = $request->email;
         $password = $request->password;
@@ -187,8 +123,17 @@ class LoginController extends Controller
                 ], 403);
             }
 
+            if ($proof !== ['owner', $owner->id]) {
+                return response(['status' => 'ERROR', 'message' => 'Please verify your login again.'], 403);
+            }
+            $verification->ensurePasswordLoginAllowed(
+                (bool) $owner->is_email_authentication_enabled,
+                (bool) $owner->is_mfa_enabled,
+            );
+
             Auth::guard('owner')->login($owner);
 
+            $request->session()->forget(['tenant_id', 'business_id', 'role_id', 'user_id', 'user_type']);
             $request->session()->regenerate();
 
             $businesses = $owner->businesses()
@@ -211,7 +156,7 @@ class LoginController extends Controller
                 'data' => [
                     'id' => $owner->id,
                     'name' => trim(
-                        $owner->first_name . ' ' . $owner->last_name
+                        $owner->first_name.' '.$owner->last_name
                     ),
                     'email' => $owner->email,
                     'user_type' => 'owner',
@@ -235,12 +180,22 @@ class LoginController extends Controller
                 ], 403);
             }
 
+            if ($proof !== ['user', $user->id]) {
+                return response(['status' => 'ERROR', 'message' => 'Please verify your login again.'], 403);
+            }
+            $verification->ensurePasswordLoginAllowed(
+                (bool) $user->is_email_authentication_enabled,
+                (bool) $user->is_mfa_enabled,
+            );
+
             Auth::guard('user')->login($user);
 
+            $request->session()->forget(['tenant_id', 'business_id', 'role_id', 'user_id', 'user_type']);
             $request->session()->regenerate();
 
             $businesses = $user->tenants
                 ->where('pivot.is_active', true)
+                ->where('business.status', 'active')
                 ->map(function ($tenant) {
                     return [
                         'tenant_id' => $tenant->id,
@@ -285,7 +240,7 @@ class LoginController extends Controller
                 'data' => [
                     'id' => $owner->id,
                     'name' => trim(
-                        $owner->first_name . ' ' . $owner->last_name
+                        $owner->first_name.' '.$owner->last_name
                     ),
                     'email' => $owner->email,
                     'user_type' => 'owner',
@@ -313,7 +268,6 @@ class LoginController extends Controller
         ], 401);
     }
 
-
     public function logout(Request $request)
     {
         Auth::guard('owner')->logout();
@@ -327,7 +281,6 @@ class LoginController extends Controller
             'message' => 'Logout successfully.',
         ], 200);
     }
-
 
     public function selectBusiness(Request $request)
     {
@@ -345,7 +298,7 @@ class LoginController extends Controller
                 );
             }
 
-            if (! $owner) {
+            if (! $owner || ! $owner->is_active) {
                 return response()->json([
                     'status' => 'UNAUTHORIZED',
                 ], 401);
@@ -392,7 +345,7 @@ class LoginController extends Controller
                 );
             }
 
-            if (! $user) {
+            if (! $user || ! $user->is_active) {
                 return response()->json([
                     'status' => 'UNAUTHORIZED',
                 ], 401);
@@ -400,6 +353,7 @@ class LoginController extends Controller
 
             $tenant = $user->tenants()
                 ->where('tenants.id', $request->tenant_id)
+                ->whereHas('business', fn ($query) => $query->where('businesses.status', 'active'))
                 ->wherePivot('is_active', true)
                 ->with('business')
                 ->first();
@@ -437,8 +391,6 @@ class LoginController extends Controller
         ], 401);
     }
 
-    protected function sendEmailVerificationCode($user) {}
-
     public function changePassword(Request $request)
     {
         $request->validate([
@@ -456,7 +408,7 @@ class LoginController extends Controller
                 return response()->json([
                     'status' => 'UNAUTHORIZED',
                     'message' => [
-                        'Please login first.'
+                        'Please login first.',
                     ],
                 ], 401);
             }
@@ -468,7 +420,7 @@ class LoginController extends Controller
                 return response()->json([
                     'status' => 'ERROR',
                     'message' => [
-                        'Current password is incorrect.'
+                        'Current password is incorrect.',
                     ],
                 ], 422);
             }
@@ -495,7 +447,7 @@ class LoginController extends Controller
                 return response()->json([
                     'status' => 'UNAUTHORIZED',
                     'message' => [
-                        'Please login first.'
+                        'Please login first.',
                     ],
                 ], 401);
             }
@@ -507,7 +459,7 @@ class LoginController extends Controller
                 return response()->json([
                     'status' => 'ERROR',
                     'message' => [
-                        'Current password is incorrect.'
+                        'Current password is incorrect.',
                     ],
                 ], 422);
             }
@@ -527,7 +479,7 @@ class LoginController extends Controller
         return response()->json([
             'status' => 'UNAUTHORIZED',
             'message' => [
-                'Please login first.'
+                'Please login first.',
             ],
         ], 401);
     }

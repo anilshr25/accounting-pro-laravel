@@ -2,19 +2,19 @@
 
 namespace App\Http\Controllers\Tenant\Auth;
 
+use App\Http\Controllers\Controller;
+use App\Models\OwnerUser\OwnerUser;
+use App\Models\User\User;
+use App\Services\Authenticator\Authenticator;
+use App\Services\Tenant\User\UserService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Hash;
 
-use App\Http\Controllers\Controller;
-use App\Models\OwnerUser\OwnerUser;
-use App\Models\User\User;
-use App\Services\Tenant\User\UserService;
-use App\Services\Authenticator\Authenticator;
-
 class AppMFAController extends Controller
 {
     protected UserService $user;
+
     protected Authenticator $authenticator;
 
     public function __construct(
@@ -51,14 +51,13 @@ class AppMFAController extends Controller
                 'data' => [
                     'id' => $owner->id,
                     'name' => trim(
-                        $owner->first_name . ' ' . $owner->last_name
+                        $owner->first_name.' '.$owner->last_name
                     ),
                     'email' => $owner->email,
                     'user_type' => 'owner',
                     'is_login_verified' => (bool) $owner->is_login_verified,
                     'is_mfa_enabled' => (bool) $owner->is_mfa_enabled,
-                    'is_email_authentication_enabled' =>
-                        (bool) $owner->is_email_authentication_enabled,
+                    'is_email_authentication_enabled' => (bool) $owner->is_email_authentication_enabled,
                     'is_active' => (bool) $owner->is_active,
                 ],
             ], 200);
@@ -68,6 +67,10 @@ class AppMFAController extends Controller
 
         if ($user && Hash::check($password, $user->password)) {
 
+            if (! $user->is_active) {
+                return response(['status' => 'INACTIVE', 'message' => 'Your account is inactive.'], 403);
+            }
+
             return response([
                 'status' => 'OK',
                 'data' => [
@@ -76,8 +79,7 @@ class AppMFAController extends Controller
                     'email' => $user->email,
                     'user_type' => 'user',
                     'is_mfa_enabled' => (bool) $user->is_mfa_enabled,
-                    'is_email_authentication_enabled' =>
-                        (bool) $user->is_email_authentication_enabled,
+                    'is_email_authentication_enabled' => (bool) $user->is_email_authentication_enabled,
                     'is_active' => (bool) $user->is_active,
                 ],
             ], 200);
@@ -88,7 +90,6 @@ class AppMFAController extends Controller
             'message' => 'The provided credentials are incorrect.',
         ], 200);
     }
-
 
     public function activateEmailAuthenticator(Request $request)
     {
@@ -105,7 +106,6 @@ class AppMFAController extends Controller
         ], 500);
     }
 
-
     public function deactivateEmailAuthenticator()
     {
         $authUser = auth()->guard('web')->user();
@@ -118,7 +118,6 @@ class AppMFAController extends Controller
             'status' => 'OK',
         ], 200);
     }
-
 
     public function getMfaAuthenticatorCode()
     {
@@ -139,7 +138,6 @@ class AppMFAController extends Controller
             ],
         ]);
     }
-
 
     public function activateMfaAuthenticator(Request $request)
     {
@@ -178,7 +176,6 @@ class AppMFAController extends Controller
         ], 200);
     }
 
-
     public function deactivateMfaAuthenticator(Request $request)
     {
         $authUser = auth()->guard('web')->user();
@@ -205,7 +202,6 @@ class AppMFAController extends Controller
             'status' => 'OK',
         ], 200);
     }
-
 
     public function csrfToken()
     {

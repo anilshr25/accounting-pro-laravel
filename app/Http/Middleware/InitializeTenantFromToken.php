@@ -3,8 +3,8 @@
 namespace App\Http\Middleware;
 
 use App\Models\OwnerUser\OwnerUser;
-use App\Models\User\User;
 use App\Models\Tenant\Tenant;
+use App\Models\User\User;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -16,7 +16,7 @@ class InitializeTenantFromToken
     {
         $user = $request->user();
 
-        if (! $user) {
+        if (! $user || ! $user->is_active) {
             return response()->json([
                 'status' => 'UNAUTHORIZED',
                 'message' => 'Unauthenticated.',
@@ -58,6 +58,7 @@ class InitializeTenantFromToken
                     'businesses.tenant_id',
                     $tenantId
                 )
+                ->whereNull('businesses.deleted_at')
                 ->where(
                     'businesses.status',
                     'active'
@@ -115,6 +116,7 @@ class InitializeTenantFromToken
                     'tenant_user.is_active',
                     true
                 )
+                ->whereNull('businesses.deleted_at')
                 ->where(
                     'businesses.status',
                     'active'
