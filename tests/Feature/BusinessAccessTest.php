@@ -67,6 +67,58 @@ class BusinessAccessTest extends TestCase
         Event::fake([TenantCreated::class]);
     }
 
+    public function test_legacy_import_is_atomic_repeatable_and_owner_scoped(): void
+    {
+        $this->db->statement('alter table tenants add column owner_user_id integer');
+        $this->db->statement('alter table domains add column domain text');
+        $this->db->table('owner_users')->insert(['id' => 2, 'email' => 'second@example.test', 'is_active' => true]);
+        $rows = [];
+        foreach (['demo', 'rcs', 'tmart', 'tbrothers'] as $index => $id) {
+            $owner = $index === 0 ? 1 : 2;
+            $this->db->table('tenants')->insert(['id' => $id, 'owner_user_id' => $index === 0 ? 1 : null, 'data' => json_encode(['owner_user_id' => $owner, 'tenancy_db_name' => 'existing_'.$id])]);
+            $this->db->table('domains')->insert(['tenant_id' => $id, 'domain' => $id.'.test']);
+            $rows[] = ['tenant_id' => $id, 'domain' => $id.'.test', 'name' => $id, 'email' => $id.'@example.test', 'status' => 'active', 'owner_user_id' => $owner];
+        }
+        $before = $this->db->table('tenants')->orderBy('id')->get();
+        $file = tempnam(sys_get_temp_dir(), 'legacy');
+        try {
+            $export = $file.'.json';
+            $this->artisan('accounting:link-legacy', ['--export' => $export])->assertSuccessful();
+            $template = json_decode(file_get_contents($export), true);
+            $this->assertSame([1, 2, 2, 2], array_column($template, 'owner_user_id'));
+            $this->assertSame('inactive', $template[0]['status']);
+            $this->artisan('accounting:link-legacy', ['file' => $export, '--apply' => true])->assertFailed();
+            $this->artisan('accounting:link-legacy', ['--export' => $export])->assertFailed();
+            unlink($export);
+            $this->db->statement('drop table business_applications');
+            file_put_contents($file, json_encode($rows));
+            $this->artisan('accounting:link-legacy', ['file' => $file])->assertSuccessful();
+            $this->assertSame(0, $this->db->table('businesses')->count());
+            $apply = ['file' => $file, '--apply' => true];
+            $this->db->table('tenants')->where('id', 'tbrothers')->update(['owner_user_id' => 1]);
+            $this->artisan('accounting:link-legacy', $apply)->assertFailed();
+            $this->assertSame(0, $this->db->table('businesses')->count());
+            $this->assertSame(0, $this->db->table('business_owners')->count());
+            $this->db->table('tenants')->where('id', 'tbrothers')->update(['owner_user_id' => null]);
+            $this->artisan('accounting:link-legacy', $apply)->assertSuccessful();
+            $this->artisan('accounting:link-legacy', $apply)->expectsOutput('Linked 0 of 4 existing tenants.')->assertSuccessful();
+        } finally {
+            unlink($file);
+        }
+        $this->artisan('accounting:link-legacy')->expectsOutput('0 unlinked tenants.')->assertSuccessful();
+        (require database_path('migrations/2026_12_16_000001_create_business_applications_table.php'))->up();
+        (require database_path('migrations/2026_12_16_000003_extend_business_reviews.php'))->up();
+        $this->assertEquals($before, $this->db->table('tenants')->orderBy('id')->get());
+        $this->assertSame(4, $this->db->table('business_owners')->count());
+        $this->assertSame(['demo'], $this->owner->businesses()->pluck('tenant_id')->all());
+        $this->assertEqualsCanonicalizing(['rcs', 'tmart', 'tbrothers'], OwnerUser::findOrFail(2)->businesses()->pluck('tenant_id')->all());
+        Event::assertNotDispatched(TenantCreated::class);
+        Bus::assertNothingDispatched();
+        $this->admin();
+        $this->getJson('http://localhost/api/admin/business')->assertOk()->assertJsonCount(4, 'data');
+        $this->getJson('http://localhost/api/admin/business-applications')->assertOk()->assertJsonCount(0, 'data');
+    }
+
     private function requestBusiness(): void
     {
         $this->postJson('http://localhost/api/owner/business-applications', ['name' => 'Book Store', 'email' => 'books@example.test'])->assertCreated();
