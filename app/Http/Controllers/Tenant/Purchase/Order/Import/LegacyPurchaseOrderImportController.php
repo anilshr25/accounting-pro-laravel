@@ -16,7 +16,7 @@ use Maatwebsite\Excel\Facades\Excel;
 use PhpOffice\PhpSpreadsheet\Shared\Date as ExcelDate;
 use Throwable;
 
-class PurchaseOrderImportController extends Controller
+class LegacyPurchaseOrderImportController extends Controller
 {
     protected PurchaseOrderService $purchaseOrderService;
 

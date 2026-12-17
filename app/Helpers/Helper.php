@@ -64,7 +64,7 @@ function decryptData($value)
 {
     try {
         $hash = new Hashids\Hashids('', 6);
-        if (env('APP_ENV') == 'production') {
+        if (app()->environment('production')) {
             return $hash->decode($value);
         }
 

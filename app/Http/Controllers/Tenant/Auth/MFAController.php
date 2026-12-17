@@ -86,7 +86,7 @@ class MFAController extends Controller
     {
         $authUser = auth()->guard('web')->user();
         $secret = $this->authenticator->createSecret();
-        $qrCodeUrl = $this->authenticator->getQRCodeUrl($authUser->email, $secret, $authUser->organisation->display_name ?? env('APP_NAME'));
+        $qrCodeUrl = $this->authenticator->getQRCodeUrl($authUser->email, $secret, $authUser->organisation->display_name ?? config('app.name'));
 
         return response(['data' => ['secret_key' => $secret, 'qrCodeUrl' => $qrCodeUrl]]);
     }

@@ -3,9 +3,10 @@
 namespace App\Http\Controllers\Tenant\Ledger;
 
 use App\Services\Tenant\Ledger\LedgerService;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
-use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Support\Facades\URL;
 
 class LedgerController extends Controller
 {
@@ -23,13 +24,17 @@ class LedgerController extends Controller
 
     public function exportPdf(Request $request)
     {
-        if (!$request->filled('party_type') || !$request->filled('party_id')) {
+        if (! $request->filled('party_type') || ! $request->filled('party_id')) {
             return response()->json([
-                'message' => 'party_type and party_id are required'
+                'message' => 'party_type and party_id are required',
             ], 422);
         }
 
-        $url = route('ledger.pdf', [
+        $context = auth('owner')->check() ? 'owner' : 'user';
+        $url = URL::temporarySignedRoute('ledger.pdf', now()->addMinutes(10), [
+            'context' => $context,
+            'actor' => auth($context)->id(),
+            'business' => $request->session()->get('tenant_id'),
             'party' => $request->party_id,
             'party_type' => $request->party_type,
             'date_from' => $request->date_from,
@@ -40,7 +45,7 @@ class LedgerController extends Controller
 
         return response()->json([
             'message' => 'PDF URL generated successfully',
-            'url' => $url
+            'url' => $url,
         ]);
     }
 
@@ -55,7 +60,7 @@ class LedgerController extends Controller
             'miti_to' => $request->query('miti_to'),
         ];
 
-        $ledgers = $this->ledger->getLedger((object)$filters);
+        $ledgers = $this->ledger->getLedger((object) $filters);
 
         if ($ledgers->isEmpty()) {
             abort(404, 'No ledger data found');
@@ -73,7 +78,7 @@ class LedgerController extends Controller
             'mitiTo' => $filters['miti_to'],
         ]);
 
-        $fileName = 'ledger_' . $party->id . '_' . now()->format('Ymd_His') . '.pdf';
+        $fileName = 'ledger_'.$party->id.'_'.now()->format('Ymd_His').'.pdf';
 
         return $pdf->stream($fileName);
     }

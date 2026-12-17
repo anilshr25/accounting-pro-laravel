@@ -2,17 +2,18 @@
 
 namespace App\Models\Tenant\Customer;
 
+use App\Models\Tenant\Ledger\Ledger;
 use App\Services\Traits\Auditable;
-
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use App\Models\Tenant\Ledger\Ledger;
 
 class Customer extends Model
 {
-    use HasFactory, SoftDeletes, Auditable;
+    use Auditable, HasFactory, SoftDeletes;
+
     protected $table = 'customers';
+
     protected $fillable = [
         'name',
         'email',
@@ -21,6 +22,7 @@ class Customer extends Model
         'credit_balance',
         'vat',
     ];
+
     protected $appends = ['closing_balance'];
 
     public function ledgers()
@@ -31,8 +33,8 @@ class Customer extends Model
     public function getClosingBalanceAttribute()
     {
         $latestLedger = $this->ledgers()
-            ->orderBy('date', 'desc') 
-            ->latest()
+            ->orderBy('date', 'desc')
+            ->latest('id')
             ->first();
 
         if ($latestLedger) {

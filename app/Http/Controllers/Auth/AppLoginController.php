@@ -5,12 +5,13 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Models\OwnerUser\OwnerUser;
 use App\Models\User\User;
+use App\Services\LoginVerification;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 
 class AppLoginController extends Controller
 {
-    public function login(Request $request)
+    public function login(Request $request, LoginVerification $verification)
     {
         $request->validate([
             'email' => ['required', 'email'],
@@ -32,6 +33,11 @@ class AppLoginController extends Controller
                     ],
                 ], 403);
             }
+
+            $verification->ensurePasswordLoginAllowed(
+                (bool) $ownerUser->is_email_authentication_enabled,
+                (bool) $ownerUser->is_mfa_enabled,
+            );
 
             $ownerUser->tokens()
                 ->where('name', 'mobile')
@@ -63,7 +69,7 @@ class AppLoginController extends Controller
                 'data' => [
                     'id' => $ownerUser->id,
                     'name' => trim(
-                        $ownerUser->first_name . ' ' . $ownerUser->last_name
+                        $ownerUser->first_name.' '.$ownerUser->last_name
                     ),
                     'email' => $ownerUser->email,
                     'user_type' => 'owner',
@@ -79,7 +85,7 @@ class AppLoginController extends Controller
 
         if ($user && Hash::check($password, $user->password)) {
 
-            if (isset($user->is_active) && ! $user->is_active) {
+            if (! $user->is_active) {
                 return response()->json([
                     'status' => 'INACTIVE',
                     'message' => [
@@ -87,6 +93,11 @@ class AppLoginController extends Controller
                     ],
                 ], 403);
             }
+
+            $verification->ensurePasswordLoginAllowed(
+                (bool) $user->is_email_authentication_enabled,
+                (bool) $user->is_mfa_enabled,
+            );
 
             $user->tokens()
                 ->where('name', 'mobile')
@@ -100,6 +111,7 @@ class AppLoginController extends Controller
 
             $businesses = $user->tenants
                 ->where('pivot.is_active', true)
+                ->where('business.status', 'active')
                 ->map(function ($tenant) {
                     return [
                         'tenant_id' => $tenant->id,
@@ -165,7 +177,7 @@ class AppLoginController extends Controller
                 'data' => [
                     'id' => $user->id,
                     'name' => trim(
-                        $user->first_name . ' ' . $user->last_name
+                        $user->first_name.' '.$user->last_name
                     ),
                     'email' => $user->email,
                     'user_type' => 'owner',
@@ -180,6 +192,7 @@ class AppLoginController extends Controller
 
             $businesses = $user->tenants
                 ->where('pivot.is_active', true)
+                ->where('business.status', 'active')
                 ->map(function ($tenant) {
                     return [
                         'tenant_id' => $tenant->id,
@@ -231,7 +244,7 @@ class AppLoginController extends Controller
 
         $user = $request->user();
 
-        if (! $user) {
+        if (! $user || ! $user->is_active) {
             return response()->json([
                 'status' => 'Unauthorized',
                 'message' => 'Unauthenticated.',
@@ -281,6 +294,7 @@ class AppLoginController extends Controller
 
             $tenant = $user->tenants()
                 ->where('tenants.id', $request->tenant_id)
+                ->whereHas('business', fn ($query) => $query->where('businesses.status', 'active'))
                 ->wherePivot('is_active', true)
                 ->with('business')
                 ->first();

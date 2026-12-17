@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Tenant\Attendance\AttendanceController;
 use App\Http\Controllers\Tenant\Auth\LoginController;
-use App\Http\Controllers\Tenant\Auth\MFAController;
 use App\Http\Controllers\Tenant\BankAccount\BankAccountController;
 use App\Http\Controllers\Tenant\BankAccount\Loan\LoanController;
 use App\Http\Controllers\Tenant\BankAccount\Loan\Payment\LoanPaymentController;
@@ -55,6 +54,7 @@ use App\Http\Controllers\Tenant\SiteSetting\SiteSettingController;
 use App\Http\Controllers\Tenant\Storage\TenantFileController;
 use App\Http\Controllers\Tenant\SubGroup\SubGroupController;
 use App\Http\Controllers\Tenant\Supplier\SupplierController;
+use App\Http\Middleware\FinancialWrite;
 use App\Models\Tenant\Notification\Notification;
 use Illuminate\Support\Facades\Route;
 use Laravel\Sanctum\Http\Controllers\CsrfCookieController;
@@ -71,25 +71,10 @@ use Laravel\Sanctum\Http\Controllers\CsrfCookieController;
 |
 */
 
-// SPA Sanctum CSRF cookie endpoint for tenant domains
-Route::middleware(['tenant', 'prevent_access_from_central_domains', 'web'])
+Route::middleware('web')
     ->get('/api/sanctum/csrf-cookie', [CsrfCookieController::class, 'show'])
     ->name('tenant.sanctum.csrf-cookie');
 
-// Route::group(['prefix' => 'api', 'middleware' => ['tenant', 'prevent_access_from_central_domains', 'stateful', 'web']], function ($route) {
-
-//     $route->post('check/verification-enabled', [MFAController::class, 'checkVerificationEnabled']);
-
-//     $route->post('login', [LoginController::class, 'login']);
-
-//     $route->post('verify/mfa-verification-code', [MFAController::class, 'verifyMfaVerificationCode']);
-
-//     $route->post('verify/email-verification-code', [MFAController::class, 'verifyEmailVerificationCode']);
-
-//     $route->post('request/verification-code', [MFAController::class, 'requestEmailVerificationCode']);
-// });
-
-// Tenant API routes
 Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->group(function ($route) {
 
     $route->middleware('tenant.owner')->group(function ($route): void {
@@ -117,17 +102,22 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
     $route->get('cheque', [ChequeController::class, 'index'])
         ->middleware('permission.type:cheque,view');
     $route->post('cheque', [ChequeController::class, 'store'])
-        ->middleware('permission.type:cheque,create');
+        ->middleware('permission.type:cheque,create')
+        ->middleware(FinancialWrite::class.':cheque');
     $route->get('cheque/{id}', [ChequeController::class, 'show'])
         ->middleware('permission.type:cheque,view');
     $route->post('cheque/{id}/clear', [ChequeController::class, 'chequeClear'])
-        ->middleware('permission.type:cheque,clear');
+        ->middleware('permission.type:cheque,clear')
+        ->middleware(FinancialWrite::class.':cheque');
     $route->post('cheque/{id}/cancel', [ChequeController::class, 'chequeCancel'])
-        ->middleware('permission.type:cheque,cancel');
+        ->middleware('permission.type:cheque,cancel')
+        ->middleware(FinancialWrite::class.':cheque');
     $route->put('cheque/{id}', [ChequeController::class, 'update'])
-        ->middleware('permission.type:cheque,update');
+        ->middleware('permission.type:cheque,update')
+        ->middleware(FinancialWrite::class.':cheque');
     $route->delete('cheque/{id}', [ChequeController::class, 'destroy'])
-        ->middleware('permission.type:cheque,delete');
+        ->middleware('permission.type:cheque,delete')
+        ->middleware(FinancialWrite::class.':cheque');
 
     $route->get('credit', [CreditController::class, 'index'])
         ->middleware('permission.type:credit,view');
@@ -153,24 +143,32 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
     $route->delete('customer/{id}', [CustomerController::class, 'destroy'])
         ->middleware('permission.type:customer,delete');
 
-    $route->get('daybook', [DaybookController::class, 'index']);
-    $route->post('daybook', [DaybookController::class, 'store']);
-    $route->get('daybook/{id}', [DaybookController::class, 'show']);
-    $route->put('daybook/{id}', [DaybookController::class, 'update']);
-    $route->delete('daybook/{id}', [DaybookController::class, 'destroy']);
+    $route->get('daybook', [DaybookController::class, 'index'])
+        ->middleware('permission.type:daybook,view');
+    $route->post('daybook', [DaybookController::class, 'store'])
+        ->middleware('permission.type:daybook,create');
+    $route->get('daybook/{id}', [DaybookController::class, 'show'])
+        ->middleware('permission.type:daybook,view');
+    $route->put('daybook/{id}', [DaybookController::class, 'update'])
+        ->middleware('permission.type:daybook,update');
+    $route->delete('daybook/{id}', [DaybookController::class, 'destroy'])
+        ->middleware('permission.type:daybook,delete');
 
     $route->get('invoice', [InvoiceController::class, 'index'])
         ->middleware('permission.type:sales,view');
     $route->get('invoice/date-wise-summary', [InvoiceController::class, 'dateWiseSummary'])
         ->middleware('permission.type:sales,view');
     $route->post('invoice', [InvoiceController::class, 'store'])
-        ->middleware('permission.type:sales,create');
+        ->middleware('permission.type:sales,create')
+        ->middleware(FinancialWrite::class.':invoice');
     $route->get('invoice/{id}', [InvoiceController::class, 'show'])
         ->middleware('permission.type:sales,view');
     $route->put('invoice/{id}', [InvoiceController::class, 'update'])
-        ->middleware('permission.type:sales,update');
+        ->middleware('permission.type:sales,update')
+        ->middleware(FinancialWrite::class.':invoice');
     $route->delete('invoice/{id}', [InvoiceController::class, 'destroy'])
-        ->middleware('permission.type:sales,delete');
+        ->middleware('permission.type:sales,delete')
+        ->middleware(FinancialWrite::class.':invoice');
 
     $route->get('invoice-item', [InvoiceItemController::class, 'index'])
         ->middleware('permission.type:sales,view');
@@ -183,18 +181,22 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
     $route->delete('invoice-item/{id}', [InvoiceItemController::class, 'destroy'])
         ->middleware('permission.type:sales,delete');
 
-    $route->post('ledger/adjustment', [LedgerAdjustmentController::class, 'adjust']);
+    $route->post('ledger/adjustment', [LedgerAdjustmentController::class, 'adjust'])
+        ->middleware('permission.type:ledger,adjust');
 
     $route->get('payment', [PaymentController::class, 'index'])
         ->middleware('permission.type:payment,view');
     $route->post('payment', [PaymentController::class, 'store'])
-        ->middleware('permission.type:payment,create');
+        ->middleware('permission.type:payment,create')
+        ->middleware(FinancialWrite::class.':payment');
     $route->get('payment/{id}', [PaymentController::class, 'show'])
         ->middleware('permission.type:payment,view');
     $route->put('payment/{id}', [PaymentController::class, 'update'])
-        ->middleware('permission.type:payment,update');
+        ->middleware('permission.type:payment,update')
+        ->middleware(FinancialWrite::class.':payment');
     $route->delete('payment/{id}', [PaymentController::class, 'destroy'])
-        ->middleware('permission.type:payment,delete');
+        ->middleware('permission.type:payment,delete')
+        ->middleware(FinancialWrite::class.':payment');
 
     $route->get('purchase-order', [PurchaseOrderController::class, 'index'])
         ->middleware('permission.type:purchase,view');
@@ -377,11 +379,15 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
     $route->delete('procurement-item/{id}', [ProcurementItemController::class, 'destroy'])
         ->middleware('permission.type:procurement,delete');
 
-    $route->get('dashboard', [DashboardController::class, 'index']);
-    $route->get('/dashboard/graph', [DashboardController::class, 'graph']);
+    $route->get('dashboard', [DashboardController::class, 'index'])
+        ->middleware('permission.type:report,view');
+    $route->get('/dashboard/graph', [DashboardController::class, 'graph'])
+        ->middleware('permission.type:report,view');
 
-    $route->get('ledger', [LedgerController::class, 'index']);
-    $route->get('/ledger/export/pdf', [LedgerController::class, 'exportPdf']);
+    $route->get('ledger', [LedgerController::class, 'index'])
+        ->middleware('permission.type:ledger,view');
+    $route->get('/ledger/export/pdf', [LedgerController::class, 'exportPdf'])
+        ->middleware('permission.type:ledger,view');
 
     $route->get('employee', [EmployeeController::class, 'index'])
         ->middleware('permission.type:employee,view');
@@ -394,11 +400,16 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
     $route->delete('employee/{id}', [EmployeeController::class, 'destroy'])
         ->middleware('permission.type:employee,delete');
 
-    $route->get('attendance', [AttendanceController::class, 'index']);
-    $route->post('attendance', [AttendanceController::class, 'store']);
-    $route->get('attendance/{id}', [AttendanceController::class, 'show']);
-    $route->put('attendance/{id}', [AttendanceController::class, 'update']);
-    $route->delete('attendance/{id}', [AttendanceController::class, 'destroy']);
+    $route->get('attendance', [AttendanceController::class, 'index'])
+        ->middleware('permission.type:attendance,view');
+    $route->post('attendance', [AttendanceController::class, 'store'])
+        ->middleware('permission.type:attendance,create');
+    $route->get('attendance/{id}', [AttendanceController::class, 'show'])
+        ->middleware('permission.type:attendance,view');
+    $route->put('attendance/{id}', [AttendanceController::class, 'update'])
+        ->middleware('permission.type:attendance,update');
+    $route->delete('attendance/{id}', [AttendanceController::class, 'destroy'])
+        ->middleware('permission.type:attendance,delete');
 
     $route->get('salary', [SalaryController::class, 'index'])
         ->middleware('permission.type:salary,view');
@@ -549,13 +560,20 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
     $route->delete('kye-service/{id}', [KyeServiceController::class, 'destroy'])
         ->middleware('permission.type:kye,delete');
 
-    $route->get('payroll', [PayrollController::class, 'index']);
-    $route->get('sales-report', [SalesReportController::class, 'index']);
-    $route->get('bank-loan-report', [LoanReportController::class, 'index']);
-    $route->get('credit-report', [CreditReportController::class, 'index']);
-    $route->get('purchase-report', [PurchaseReportController::class, 'index']);
-    $route->get('cheque-report', [ChequeReportController::class, 'index']);
-    $route->get('payment-report', [PaymentReportController::class, 'index']);
+    $route->get('payroll', [PayrollController::class, 'index'])
+        ->middleware('permission.type:payroll,view');
+    $route->get('sales-report', [SalesReportController::class, 'index'])
+        ->middleware('permission.type:report,view');
+    $route->get('bank-loan-report', [LoanReportController::class, 'index'])
+        ->middleware('permission.type:report,view');
+    $route->get('credit-report', [CreditReportController::class, 'index'])
+        ->middleware('permission.type:report,view');
+    $route->get('purchase-report', [PurchaseReportController::class, 'index'])
+        ->middleware('permission.type:report,view');
+    $route->get('cheque-report', [ChequeReportController::class, 'index'])
+        ->middleware('permission.type:report,view');
+    $route->get('payment-report', [PaymentReportController::class, 'index'])
+        ->middleware('permission.type:report,view');
 
     $route->get('/notifications', function () {
         return Notification::latest()->get();

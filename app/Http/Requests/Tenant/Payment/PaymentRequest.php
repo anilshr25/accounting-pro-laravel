@@ -14,12 +14,12 @@ class PaymentRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'type' => 'required',
-            'party_id' => 'required|integer',
-            'date' => 'nullable|date',
+            'type' => 'required|in:customer,supplier',
+            'party_id' => 'required|integer|min:1',
+            'date' => 'required|date',
             'miti' => 'nullable|string|max:255',
-            'amount' => 'nullable|numeric',
-            'payment_method' => 'required',
+            'amount' => 'required|numeric|decimal:0,2|gt:0|max:9999999999999.99',
+            'payment_method' => 'required|string|max:255',
             'shift' => 'nullable|in:morning,evening',
             'transaction_id' => 'nullable|string|max:255',
             'remarks' => 'nullable|string',

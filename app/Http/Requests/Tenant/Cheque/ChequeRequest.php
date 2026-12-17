@@ -15,15 +15,15 @@ class ChequeRequest extends FormRequest
     {
         return [
             'bank_account_id' => 'nullable|integer',
-            'type' => 'required|string|max:255',
+            'type' => 'required|in:customer,supplier',
             'cheque_number' => 'required|string|max:255',
             'party_id' => 'required|integer',
-            'amount' => 'required|numeric',
+            'amount' => 'required|numeric|decimal:0,2|gt:0',
             'date' => 'required|date',
-            'miti' => 'nullable|string|max:255',
+            'miti' => 'required|string|max:255',
             'remarks' => 'nullable|string|max:255',
-            'status' => 'required|string|max:255',
-            'bank_name' => 'nullable|string|max:255'
+            'status' => 'required|in:pending,cleared,cancelled',
+            'bank_name' => 'nullable|string|max:255',
         ];
     }
 }

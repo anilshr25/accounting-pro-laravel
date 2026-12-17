@@ -20,7 +20,7 @@ class OwnerUserRequest extends FormRequest
 
         return [
             'first_name' => ['required', 'string', 'max:100'],
-            'last_name' => ['required', 'string', 'max:100',],
+            'last_name' => ['required', 'string', 'max:100'],
             'email' => [
                 'required',
                 'email',
@@ -28,13 +28,14 @@ class OwnerUserRequest extends FormRequest
                 Rule::unique('owner_users', 'email')
                     ->ignore($ownerUserId),
             ],
-            'phone' => ['nullable', 'string', 'max:10',],
-            'password' => [$this->isMethod('POST') ? 'required' : 'nullable', 'string', 'min:8', 'confirmed',],
+            'phone' => ['nullable', 'string', 'max:10'],
+            'password' => [$this->isMethod('POST') ? 'required' : 'nullable', 'string', 'min:8', 'confirmed'],
 
+            'expected_business_ids' => ['sometimes', 'array'],
+            'expected_business_ids.*' => ['integer', 'distinct'],
             'business_ids' => [
-                'required',
+                'sometimes',
                 'array',
-                'min:1',
             ],
 
             'business_ids.*' => [
@@ -55,8 +56,8 @@ class OwnerUserRequest extends FormRequest
                 ]),
             ],
             'approved_by' => ['nullable', 'integer', 'exists:admin_users,id'],
-            'remarks' => ['nullable', 'string', 'max:1000',],
-            'is_active' => ['nullable', 'boolean',],
+            'remarks' => ['nullable', 'string', 'max:1000'],
+            'is_active' => ['sometimes', 'boolean'],
             'is_mfa_enabled' => ['nullable', 'boolean'],
             'is_email_authentication_enabled' => ['nullable', 'boolean'],
             'is_login_verified' => ['nullable', 'boolean'],
@@ -103,9 +104,7 @@ class OwnerUserRequest extends FormRequest
             'password.min' => 'Password must be at least 8 characters.',
             'password.confirmed' => 'Password confirmation does not match.',
 
-            'business_ids.required' => 'At least one business is required.',
             'business_ids.array' => 'Business IDs must be an array.',
-            'business_ids.min' => 'At least one business must be selected.',
             'business_ids.*.required' => 'Business ID is required.',
             'business_ids.*.integer' => 'Business ID must be an integer.',
             'business_ids.*.distinct' => 'Duplicate business IDs are not allowed.',

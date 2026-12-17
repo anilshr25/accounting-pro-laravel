@@ -14,27 +14,28 @@ class UserRequest extends FormRequest
 
     public function rules(): array
     {
-        $userId = $this->route('id');
+        $existing = $this->isMethod('post') && $this->boolean('existing');
+        $batch = $this->isMethod('post') && $this->has('memberships');
 
         return [
-            'name' => ['required', 'string', 'max:255'],
+            'existing' => ['sometimes', 'boolean'],
+            'name' => [$existing ? 'nullable' : 'required', 'string', 'max:255'],
             'email' => [
                 $this->isMethod('post') ? 'required' : 'sometimes',
-                'required',
-                'email',
-                'max:255',
-                Rule::unique('central.users', 'email')
-                    ->ignore($userId),
+                'email', 'max:255',
+                ...($existing ? [] : [Rule::unique('central.users', 'email')->ignore($this->route('id'))]),
             ],
-            'password' => [
-                $this->isMethod('post') ? 'required' : 'nullable',
-                'string',
-                'min:8',
-            ],
-            'tenant_id' => ['required', 'string', 'max:255', 'exists:central.tenants,id',],
-            'role' => ['required', 'string', 'max:255',],
+            'password' => [$existing || ! $this->isMethod('post') ? 'prohibited' : 'required', 'string', 'min:8'],
+            'tenant_id' => [$batch ? 'prohibited' : 'required', 'string', 'max:255'],
+            'access_version' => ['sometimes', 'string', 'size:64'],
+            'expected_role' => ['sometimes', 'string', 'max:255'],
+            'role' => [$batch ? 'prohibited' : 'required', 'string', 'max:255'],
+            'memberships' => [$batch ? 'required' : 'prohibited', 'array', 'min:1', 'max:100'],
+            'memberships.*.tenant_id' => ['required', 'string', 'distinct', 'max:255'],
+            'memberships.*.role' => ['required', 'string', 'max:255'],
+            'permission_ids' => [$batch ? 'prohibited' : 'sometimes', 'array'],
             'permission_ids.*' => ['integer', 'exists:central.permissions,id'],
-            'is_active' => ['sometimes', 'boolean',],
+            'is_active' => ['sometimes', 'boolean'],
         ];
     }
 
