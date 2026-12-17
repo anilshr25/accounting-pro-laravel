@@ -30,10 +30,12 @@ class BusinessRequest extends FormRequest
             'address' => ['nullable', 'string', 'max:500'],
             'status' => [
                 'nullable',
-                Rule::in(['active', 'inactive']),
+                Rule::in(['active', 'inactive', 'pending']),
             ],
 
             'tenant_id' => ['nullable', 'string', 'exists:tenants,id'],
+            'owner_user_ids' => ['nullable', 'array'],
+            'owner_user_ids.*' => ['integer', 'distinct', 'exists:owner_users,id'],
         ];
     }
 

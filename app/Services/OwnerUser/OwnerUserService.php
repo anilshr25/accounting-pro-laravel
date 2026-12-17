@@ -19,10 +19,18 @@ class OwnerUserService extends Service
         $this->ownerUser = $ownerUser;
     }
 
-    public function paginate($limit = 25, $request)
+    public function paginate($limit, $request)
     {
+        $actingOwner = auth('owner')->user();
+        $actingAdmin = auth('admin')->user();
+
         $ownerUsers = $this->ownerUser
             ->with(['businesses'])
+            ->when($actingOwner && ! $actingAdmin, function ($query) use ($actingOwner) {
+                $query->whereHas('businesses.owners', function ($q) use ($actingOwner) {
+                    $q->where('owner_users.id', $actingOwner->id);
+                });
+            })
             ->when($request->filled('name'), function ($query) use ($request) {
                 $query->where(function ($query) use ($request) {
                     $query->where('first_name', 'like', '%' . $request->name . '%')
@@ -44,9 +52,17 @@ class OwnerUserService extends Service
         try {
             return DB::transaction(function () use ($data) {
 
-                $businessIds = $data['business_ids'];
+                $businessIds = array_values(array_unique($data['business_ids']));
+                $actingOwner = auth('owner')->user();
+                $actingAdmin = auth('admin')->user();
 
-                $businesses = Business::whereIn('id', $businessIds)->get();
+                $businessesQuery = Business::whereIn('id', $businessIds);
+                if ($actingOwner && ! $actingAdmin) {
+                    $businessesQuery->whereHas('owners', function ($q) use ($actingOwner) {
+                        $q->where('owner_users.id', $actingOwner->id);
+                    });
+                }
+                $businesses = $businessesQuery->get();
 
                 if ($businesses->count() !== count($businessIds)) {
                     return false;
@@ -76,7 +92,7 @@ class OwnerUserService extends Service
 
                 $ownerData = [];
 
-                foreach (array_values(array_unique($businessIds)) as $index => $businessId) {
+                foreach ($businessIds as $index => $businessId) {
                     $ownerData[$businessId] = [
                         'is_primary' => $index === 0,
                     ];
@@ -93,9 +109,18 @@ class OwnerUserService extends Service
 
     public function find($userId, $resource = true)
     {
-        $ownerUser = $this->ownerUser
-            ->with('businesses')
-            ->find($userId);
+        $actingOwner = auth('owner')->user();
+        $actingAdmin = auth('admin')->user();
+
+        $query = $this->ownerUser->with('businesses')->where('id', $userId);
+
+        if ($actingOwner && ! $actingAdmin) {
+            $query->whereHas('businesses.owners', function ($q) use ($actingOwner) {
+                $q->where('owner_users.id', $actingOwner->id);
+            });
+        }
+
+        $ownerUser = $query->first();
 
         if ($ownerUser) {
             return $resource
@@ -123,7 +148,16 @@ class OwnerUserService extends Service
                         array_unique($data['business_ids'])
                     );
 
-                    $businesses = Business::whereIn('id', $businessIds)->get();
+                    $actingOwner = auth('owner')->user();
+                    $actingAdmin = auth('admin')->user();
+
+                    $businessesQuery = Business::whereIn('id', $businessIds);
+                    if ($actingOwner && ! $actingAdmin) {
+                        $businessesQuery->whereHas('owners', function ($q) use ($actingOwner) {
+                            $q->where('owner_users.id', $actingOwner->id);
+                        });
+                    }
+                    $businesses = $businessesQuery->get();
 
                     if ($businesses->count() !== count($businessIds)) {
                         return false;
@@ -231,6 +265,9 @@ class OwnerUserService extends Service
     {
         try {
             $ownerUser = $this->find($id, false);
+            if (! $ownerUser) {
+                return false;
+            }
             return $ownerUser->delete();
         } catch (\Exception $ex) {
             return false;

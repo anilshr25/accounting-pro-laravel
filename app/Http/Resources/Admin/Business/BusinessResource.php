@@ -27,16 +27,16 @@ class BusinessResource extends JsonResource
                 'id' => $this->tenant?->id,
                 'database' => $this->tenant?->tenancy_db_name,
             ],
-            'owner' => $this->when(
-                $this->relationLoaded('owner') && $this->owner,
-                function () {
+            'owners' => $this->whenLoaded('owners', function () {
+                return $this->owners->map(function ($owner) {
                     return [
-                        'id' => $this->owner->id,
-                        'name' => $this->owner->name,
-                        'email' => $this->owner->email,
+                        'id' => $owner->id,
+                        'name' => trim(($owner->first_name ?? '') . ' ' . ($owner->last_name ?? '')),
+                        'email' => $owner->email,
+                        'is_primary' => (bool) ($owner->pivot->is_primary ?? false),
                     ];
-                }
-            ),
+                })->values();
+            }),
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
         ];
