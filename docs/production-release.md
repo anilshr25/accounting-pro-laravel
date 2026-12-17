@@ -12,17 +12,7 @@ Release the backend, tenant UI and portal together. Record the tested commits an
 ## Maintenance window
 
 1. Pause traffic including mobile writes, scheduled jobs and workers after draining active jobs. Take coordinated backups of central and every tenant, storage and encrypted configuration. Verify restoration in isolation with representative totals and record counts. Retain previous artifacts. Check free space and rehearse index creation time on representative data.
-2. Check the tenant registry against business links. Investigate unlinked tenants before running bulk migrations. Under the new release run the following in sequence, stopping on failures.
-
-```sh
-php artisan config:cache
-php artisan route:cache
-php artisan view:cache
-php artisan migrate --database=central --force
-php artisan tenants:migrate --force
-php artisan accounting:release-check
-php artisan accounting:db-health
-```
+2. Check the tenant registry against business links. Investigate unlinked tenants before running bulk migrations. Use the [guarded Futech Deploy hooks](accounting-hooks.md) for the approved commit. Check that both build trees are present before migration. Stop on any failure and reconcile partial changes before issuing a new approval. Do not run migration commands separately.
 
 3. The release check verifies selected configuration values, migration history and the financial schema. It stops at the first failing database. The schema-only option skips configuration checks. Neither mode verifies live traffic or worker operation.
 4. Restart supervised workers for the configured default queue and tenant-mail. Allow 300 seconds for provisioning with retry_after greater than the worker timeout (default 360 seconds for Redis/database). Ensure schedule:run runs every minute. Verify successful job processing, mail delivery, stalled approval recovery and DB health samples.

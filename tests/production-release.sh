@@ -1,12 +1,22 @@
 #!/usr/bin/env bash
 set -euo pipefail
-script="$(pwd)/scripts/accounting-release.sh"
+root=$PWD
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export RELEASE_DIR="$tmp/release" SHARED_DIR="$tmp/shared" RELEASE_NAME=test CURRENT_DIR="$tmp/release"
 export DEPLOY_PHP="$tmp/php" PATH="$tmp:$PATH" LOG="$tmp/log"
 mkdir -p "$SHARED_DIR" "$RELEASE_DIR"/{portal,frontend}
+for phase in common migrate verify workers; do
+    awk -v heading="### $phase" '$0 == heading {found=1; next} found && /^```bash/ {body=1; next} body && /^```/ {exit} body {print}' "$root/docs/accounting-hooks.md" >"$tmp/$phase"
+    test -s "$tmp/$phase"
+done
+for phase in migrate verify workers; do
+    cat "$tmp/common" "$tmp/$phase" >"$tmp/$phase.hook"
+    bash -n "$tmp/$phase.hook"
+done
 cd "$RELEASE_DIR"
+mkdir scripts
+cp "$root/scripts/accounting-build-manifest.py" scripts/
 echo portal >portal/index.html
 echo tenant >frontend/index.html
 echo original >frontend/app.js
@@ -20,19 +30,30 @@ EOF
 git init -q
 mkdir -p database/migrations
 echo reviewed >database/migrations/approved.php
-git add database/migrations/approved.php
+git add scripts database/migrations/approved.php
 git -c user.name=Fixture -c user.email=test@example.invalid -c commit.gpgsign=false commit -qm fixture
 sha=$(git rev-parse HEAD)
 # Use a fixed past timestamp so stat cannot cross a second after the gate reads now.
-printf '#!/bin/bash\necho %s\n' "$(( $(date +%s) - 1 ))" >"$tmp/stat"
-printf '#!/bin/bash\nexit 0\n' >"$tmp/flock"
+printf '#!/bin/bash\necho $((%s - 3601 * ${EXPIRED:-0}))\n' "$(( $(date +%s) - 1 ))" >"$tmp/stat"
+printf '#!/bin/bash\nexit ${FLOCK_FAIL:-0}\n' >"$tmp/flock"
 chmod +x "$tmp"/{php,stat,flock}
-approve() { python3 "$(dirname "$script")/accounting-build-manifest.py" >"$SHARED_DIR/accounting-approved-$sha"; }
-reject() { if bash "$script" "$1"; then exit 1; fi; }
+approve() { python3 scripts/accounting-build-manifest.py >"$SHARED_DIR/accounting-approved-$sha"; }
+reject() { if bash "$tmp/$1.hook"; then exit 1; fi; }
 reject verify
 reject workers
 reject migrate
 approve
+DEPLOY_SHA=wrong reject migrate
+FLOCK_FAIL=1 reject migrate
+EXPIRED=1 reject migrate
+approve
+mkdir -p database/schema config
+for file in database/schema/tenant-schema.sql database/schema/central-schema.dump config/extra.php artisan; do
+    echo unexpected >"$file"
+    reject migrate
+    unlink "$file"
+    approve
+done
 echo altered >database/migrations/approved.php
 reject migrate
 echo reviewed >database/migrations/approved.php
@@ -74,13 +95,13 @@ FAIL_AT=tenants:migrate reject migrate
 grep -q 'migrate --database=central --force --isolated=1' "$LOG"
 reject verify
 approve
-bash "$script" migrate
+bash "$tmp/migrate.hook"
 grep -q 'artisan tenants:migrate --database=tenant --force' "$LOG"
 reject workers
 echo changed >frontend/app.js
 reject verify
 echo modified >frontend/app.js
-bash "$script" verify
+bash "$tmp/verify.hook"
 echo other >frontend/app.js
 reject verify
 echo modified >frontend/app.js
@@ -88,15 +109,15 @@ reject workers
 MUTATE_AT=event:cache reject verify
 echo modified >frontend/app.js
 reject workers
-bash "$script" verify
+bash "$tmp/verify.hook"
 FAIL_AT=event:cache reject verify
 reject workers
-bash "$script" verify
+bash "$tmp/verify.hook"
 CURRENT_DIR="$tmp" reject workers
 FAIL_AT=accounting:db-health reject workers
 MUTATE_AT=accounting:db-health reject workers
 echo modified >frontend/app.js
 if grep -q 'artisan queue:restart' "$LOG"; then exit 1; fi
-bash "$script" workers
+bash "$tmp/workers.hook"
 grep -q 'artisan queue:restart' "$LOG"
 echo "Release gate tests passed"

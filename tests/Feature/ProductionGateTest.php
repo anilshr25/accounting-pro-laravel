@@ -25,13 +25,23 @@ class ProductionGateTest extends TestCase
         };
         $start(['--database' => 'tenant']);
         $start(['--tenants' => ['alpha']]);
-        foreach ([['--database' => 'central'], ['--path' => ['database/migrations']]] as $options) {
+        foreach ([['--database' => 'central'], ['--path' => ['database/migrations']], ['--schema-path' => 'other.sql'], ['--graceful' => true]] as $options) {
             try {
                 $start($options);
                 $this->fail('Migration override accepted');
             } catch (\RuntimeException $e) {
                 $this->assertStringContainsString('Production tenant migrations', $e->getMessage());
             }
+        }
+    }
+
+    public function test_invalid_threshold_cannot_consume_health_baseline(): void
+    {
+        cache()->put('accounting:db-health:rejected', 7, 600);
+        foreach (['80abc', '80.5', true, 0, 101] as $value) {
+            config(['database.connection_warning_percent' => $value]);
+            $this->artisan('accounting:db-health')->expectsOutput('Invalid MySQL warning threshold.')->assertFailed();
+            $this->assertSame(7, cache()->get('accounting:db-health:rejected'));
         }
     }
 

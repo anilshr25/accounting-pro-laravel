@@ -110,7 +110,8 @@ class TenancyServiceProvider extends ServiceProvider
                 || ($parameters['--realpath'] ?? null) !== true
                 || ($parameters['--path'] ?? null) !== [database_path('migrations/tenant')]
                 || ($input->hasParameterOption('--database') && $input->getOption('database') !== 'tenant')
-                || $input->hasParameterOption('--path')) {
+                || array_diff_key($parameters, array_flip(['--force', '--database', '--path', '--realpath']))
+                || $input->hasParameterOption(['--path', '--schema-path', '--graceful'])) {
                 throw new \RuntimeException('Production tenant migrations require the tenant connection and configured migration directory.');
             }
         });

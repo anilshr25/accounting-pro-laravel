@@ -16,6 +16,12 @@ Artisan::command('business:recover-stalled', function (BusinessApplicationServic
 
 Artisan::command('accounting:db-health', function (DatabaseHealthRepository $repository) {
     try {
+        $threshold = config('database.connection_warning_percent');
+        if (! (is_int($threshold) || is_string($threshold)) || ! preg_match('/^(?:[1-9][0-9]?|100)$/D', (string) $threshold)) {
+            $this->error('Invalid MySQL warning threshold.');
+
+            return 1;
+        }
         $sample = cache()->lock('accounting:db-health:sample', 60)->get(function () use ($repository) {
             try {
                 $stats = $repository->snapshot();
@@ -25,7 +31,7 @@ Artisan::command('accounting:db-health', function (DatabaseHealthRepository $rep
                 return null;
             }
             if (! isset($stats['Threads_connected'], $stats['Connection_errors_max_connections'], $stats['capacity'])
-                || $stats['capacity'] < 1 || ! in_array((int) config('database.connection_warning_percent'), range(1, 100), true)) {
+                || $stats['capacity'] < 1) {
                 $this->error('Invalid MySQL metrics or warning threshold.');
 
                 return null;
@@ -62,7 +68,7 @@ Artisan::command('accounting:db-health', function (DatabaseHealthRepository $rep
     $rejected = $stats['Connection_errors_max_connections'];
     $stats['new_rejections'] = $previous === null ? 0 : max(0, $rejected - $previous);
     $this->line(json_encode($stats, JSON_THROW_ON_ERROR));
-    if (100 * $stats['Threads_connected'] >= $stats['capacity'] * config('database.connection_warning_percent') || $stats['new_rejections'] > 0) {
+    if (100 * $stats['Threads_connected'] >= $stats['capacity'] * (int) $threshold || $stats['new_rejections'] > 0) {
         logger()->warning('MySQL connection pressure', $stats);
 
         return 1;

@@ -31,7 +31,7 @@ return [
     |
     */
 
-    'connection_warning_percent' => (int) env('DB_CONNECTION_WARNING_PERCENT', 80),
+    'connection_warning_percent' => env('DB_CONNECTION_WARNING_PERCENT', 80),
     'tenant_pool' => [
         'accounts_file' => env('TENANT_POOL_ACCOUNTS_FILE'),
         'host' => env('TENANT_POOL_HOST', '127.0.0.1'),
