@@ -13,6 +13,7 @@ echo original >frontend/app.js
 cat >"$DEPLOY_PHP" <<'EOF'
 #!/bin/bash
 echo "$*" >>"$LOG"
+if [[ "$2" == "${MUTATE_AT:-}" ]]; then echo unexpected >frontend/app.js; fi
 [[ "$2" != "${FAIL_AT:-}" && "$*" != *"${FAIL_FLAG:-__never__}"* ]]
 EOF
 printf '#!/bin/bash\necho abc123\n' >"$tmp/git"
@@ -27,13 +28,18 @@ reject migrate
 approve
 echo modified >frontend/app.js
 reject migrate
+approve
 ln -s app.js frontend/link
 reject migrate
 unlink frontend/link
+reject migrate
 approve
 echo stale >>frontend/index.html
 reject migrate
 [[ ! -e "$LOG" ]]
+approve
+MUTATE_AT=accounting:db-health reject migrate
+echo modified >frontend/app.js
 approve
 FAIL_AT=accounting:release-check reject migrate
 ! grep -q 'artisan migrate ' "$LOG" || exit 1
@@ -52,11 +58,21 @@ echo changed >frontend/app.js
 reject verify
 echo modified >frontend/app.js
 bash "$script" verify
+echo other >frontend/app.js
+reject verify
+echo modified >frontend/app.js
+reject workers
+MUTATE_AT=event:cache reject verify
+echo modified >frontend/app.js
+reject workers
+bash "$script" verify
 FAIL_AT=event:cache reject verify
 reject workers
 bash "$script" verify
 CURRENT_DIR="$tmp" reject workers
 FAIL_AT=accounting:db-health reject workers
+MUTATE_AT=accounting:db-health reject workers
+echo modified >frontend/app.js
 if grep -q 'artisan queue:restart' "$LOG"; then exit 1; fi
 bash "$script" workers
 grep -q 'artisan queue:restart' "$LOG"

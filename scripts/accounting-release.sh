@@ -21,7 +21,15 @@ verified="$shared/.accounting-verified-$RELEASE_NAME"
 exec 9>>"$shared/.accounting-migration.lock"
 flock -n 9 || fail "Another Accounting release step is running."
 sha=$(git rev-parse --verify HEAD)
-builds=$(python3 "$manifest")
+fingerprint() {
+    builds=$(python3 "$manifest")
+    [[ -n "$builds" ]] || fail "Missing build fingerprints."
+}
+check_unchanged() {
+    local latest
+    latest=$(python3 "$manifest")
+    [[ "$latest" == "$builds" && "$(git rev-parse --verify HEAD)" == "$sha" ]] || fail "Release changed during checks."
+}
 identity() {
     printf '%s\n' "$RELEASE_NAME" "$sha" "$builds"
 }
@@ -38,6 +46,7 @@ case "${1:-}" in
         claimed=$(mktemp -d "$shared/.accounting-attempt.XXXXXXXX")
         mv "$gate" "$claimed/approval"
         [[ -f "$claimed/approval" && ! -L "$claimed/approval" ]] || fail "Invalid approval."
+        fingerprint
         now=$(date +%s)
         stamp=$(stat -c %Y "$claimed/approval")
         ((stamp <= now && now - stamp <= 3600)) || fail "Maintenance approval expired."
@@ -47,28 +56,36 @@ case "${1:-}" in
         artisan view:cache
         check_release --preflight
         artisan accounting:db-health
+        check_unchanged
         artisan migrate --database=central --force --isolated=1
         check_release --central-only
         artisan tenants:migrate --force
         check_release
         artisan accounting:db-health
+        check_unchanged
         (set -C; identity > "$receipt")
         ;;
     verify)
-        require_receipt "$receipt"
         if [[ -e "$verified" || -L "$verified" ]]; then
-            require_receipt "$verified"
+            [[ -f "$verified" && ! -L "$verified" ]] || fail "Invalid verification receipt."
             unlink "$verified"
         fi
+        fingerprint
+        require_receipt "$receipt"
         artisan event:cache
         check_release
         artisan accounting:db-health
+        check_unchanged
         (set -C; identity > "$verified")
         ;;
     workers)
+        fingerprint
+        require_receipt "$receipt"
         require_receipt "$verified"
         [[ "$(realpath "${CURRENT_DIR:?}")" == "$(pwd -P)" ]] || fail "Active release mismatch."
         artisan accounting:db-health
+        check_unchanged
+        [[ "$(realpath "${CURRENT_DIR:?}")" == "$(pwd -P)" ]] || fail "Active release changed."
         artisan queue:restart
         ;;
     *) fail "Expected migrate, verify or workers." ;;

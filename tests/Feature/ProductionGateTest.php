@@ -39,6 +39,42 @@ class ProductionGateTest extends TestCase
         $this->assertSame(1, $repo->verifyRegistry());
     }
 
+    public function test_tenants_cannot_migrate_central_or_share_a_database(): void
+    {
+        config(['database.connections.central' => ['driver' => 'sqlite', 'database' => ':memory:']]);
+        DB::purge('central');
+        $db = DB::connection('central');
+        $db->statement('CREATE TABLE tenants (id TEXT PRIMARY KEY, data TEXT)');
+        $db->statement('CREATE TABLE businesses (tenant_id TEXT)');
+        foreach (['alpha', 'beta'] as $id) {
+            $db->table('tenants')->insert(['id' => $id]);
+            $db->table('businesses')->insert(['tenant_id' => $id]);
+        }
+        foreach ([':memory:', 'tenant_alpha', ' '] as $name) {
+            $db->table('tenants')->where('id', 'beta')->update(['data' => json_encode(['tenancy_db_name' => $name])]);
+            try {
+                (new ReleaseSchemaRepository)->verifyRegistry();
+                $this->fail('Unsafe tenant database accepted');
+            } catch (\UnderflowException $e) {
+                $this->assertStringContainsString('database names', $e->getMessage());
+            }
+        }
+    }
+
+    public function test_numeric_redis_baselines_and_invalid_capacity(): void
+    {
+        cache()->put('accounting:db-health:rejected', '7', 600);
+        $db = \Mockery::mock(Connection::class);
+        DB::shouldReceive('connection')->with('central')->andReturn($db);
+        $db->shouldReceive('select')->twice()->andReturn([
+            (object) ['Variable_name' => 'Threads_connected', 'Value' => '10'],
+            (object) ['Variable_name' => 'Connection_errors_max_connections', 'Value' => '7'],
+        ]);
+        $db->shouldReceive('selectOne')->twice()->andReturn((object) ['capacity' => '100'], (object) ['capacity' => '100invalid']);
+        $this->artisan('accounting:db-health')->assertSuccessful();
+        $this->artisan('accounting:db-health')->expectsOutput('Unable to read central MySQL connection metrics.')->assertFailed();
+    }
+
     public function test_missing_central_migrations_block_tenant_phase(): void
     {
         config(['database.connections.central' => ['driver' => 'sqlite', 'database' => ':memory:']]);

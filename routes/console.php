@@ -32,7 +32,9 @@ Artisan::command('accounting:db-health', function (DatabaseHealthRepository $rep
     $key = 'accounting:db-health:rejected';
     try {
         $previous = cache()->get($key);
-        throw_unless($previous === null || (is_int($previous) && $previous >= 0), RuntimeException::class);
+        if ($previous !== null) {
+            $previous = DatabaseHealthRepository::counter($previous);
+        }
         throw_unless(cache()->put($key, $stats['Connection_errors_max_connections'], 600), RuntimeException::class);
     } catch (Throwable) {
         $this->error('Cannot persist the MySQL health baseline.');

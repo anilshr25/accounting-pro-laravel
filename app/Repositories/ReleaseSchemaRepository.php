@@ -19,6 +19,17 @@ final class ReleaseSchemaRepository
             throw new \UnderflowException('Expected a nonempty one-to-one tenant and business registry. Reconcile links before migration.');
         }
 
+        // This installation uses one MySQL server and a separate schema per business.
+        $seen = [strtolower($db->getDatabaseName()) => true];
+        foreach (Tenant::on('central')->lazyById(100) as $tenant) {
+            $name = strtolower((string) $tenant->database()->getName());
+            if (trim($name) === '' || $name !== trim($name) || isset($seen[$name])) {
+                throw new \UnderflowException('Tenant database names must be nonempty, distinct and separate from central.');
+            }
+            $seen[$name] = true;
+        }
+        throw_unless(count($seen) === $count + 1, \RuntimeException::class);
+
         return $count;
     }
 
