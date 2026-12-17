@@ -35,6 +35,25 @@ class ProductionGateTest extends TestCase
         }
     }
 
+    public function test_preflight_and_tenant_command_reject_the_same_unsafe_defaults(): void
+    {
+        $this->app['env'] = 'production';
+        $defaults = config('tenancy.migration_parameters');
+        $definition = Artisan::all()['tenants:migrate']->getDefinition();
+        foreach ([['--force' => false], ['--realpath' => 'false'], ['--schema-path' => 'other.sql'], ['--graceful' => true]] as $options) {
+            config(['tenancy.migration_parameters' => $options + $defaults]);
+            $this->artisan('accounting:release-check --preflight')
+                ->expectsOutput('Central and tenant migration isolation')->assertFailed();
+
+            try {
+                event(new CommandStarting('tenants:migrate', new ArrayInput([], $definition), new NullOutput));
+                $this->fail('Unsafe tenant migration defaults accepted');
+            } catch (\RuntimeException $exception) {
+                $this->assertStringContainsString('Production tenant migrations', $exception->getMessage());
+            }
+        }
+    }
+
     public function test_invalid_threshold_cannot_consume_health_baseline(): void
     {
         cache()->put('accounting:db-health:rejected', 7, 600);

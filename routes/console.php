@@ -3,6 +3,7 @@
 use App\Repositories\DatabaseHealthRepository;
 use App\Repositories\ReleaseSchemaRepository;
 use App\Services\BusinessApplicationService;
+use App\Tenancy\TenantMigrationPolicy;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 
@@ -90,7 +91,6 @@ Artisan::command('accounting:release-check {--schema-only} {--preflight} {--cent
     }
     if (! $this->option('schema-only')) {
         $queue = config('queue.default');
-        $migration = config('tenancy.migration_parameters');
         $origins = config('cors.allowed_origins');
         $httpsOrigin = static fn ($url) => is_string($url) && filter_var($url, FILTER_VALIDATE_URL)
             && preg_match('~^https://[a-z0-9.-]+(:[0-9]+)?$~iD', $url);
@@ -105,8 +105,7 @@ Artisan::command('accounting:release-check {--schema-only} {--preflight} {--cent
                 && ! array_diff($origins, array_filter($origins, $httpsOrigin)) && config('cors.supports_credentials'),
             'Central and tenant migration isolation' => config('database.default') === 'central'
                 && config('tenancy.database.central_connection') === 'central'
-                && ($migration['--database'] ?? null) === 'tenant'
-                && ($migration['--realpath'] ?? false) && ($migration['--path'] ?? []) === [database_path('migrations/tenant')],
+                && TenantMigrationPolicy::configuredForProduction(),
             'Provisioning retry window' => ! in_array($queue, ['database', 'redis'], true)
                 || (int) config("queue.connections.$queue.retry_after") > 300,
             'Secure isolated sessions' => config('session.secure') && config('session.http_only') && count(array_unique(array_filter($cookies))) === 3,

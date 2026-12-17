@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\Repositories\ReleaseSchemaRepository;
+use App\Tenancy\TenantMigrationPolicy;
 use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
@@ -105,12 +106,8 @@ class TenancyServiceProvider extends ServiceProvider
             }
 
             $input = $event->input;
-            $parameters = config('tenancy.migration_parameters');
-            if (($parameters['--database'] ?? null) !== 'tenant'
-                || ($parameters['--realpath'] ?? null) !== true
-                || ($parameters['--path'] ?? null) !== [database_path('migrations/tenant')]
+            if (! TenantMigrationPolicy::configuredForProduction()
                 || ($input->hasParameterOption('--database') && $input->getOption('database') !== 'tenant')
-                || array_diff_key($parameters, array_flip(['--force', '--database', '--path', '--realpath']))
                 || $input->hasParameterOption(['--path', '--schema-path', '--graceful'])) {
                 throw new \RuntimeException('Production tenant migrations require the tenant connection and configured migration directory.');
             }
