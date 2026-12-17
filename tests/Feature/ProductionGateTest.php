@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Repositories\ReleaseSchemaRepository;
+use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
@@ -36,6 +37,50 @@ class ProductionGateTest extends TestCase
         }
         $db->table('businesses')->where('tenant_id', 'beta')->delete();
         $this->assertSame(1, $repo->verifyRegistry());
+    }
+
+    public function test_missing_central_migrations_block_tenant_phase(): void
+    {
+        config(['database.connections.central' => ['driver' => 'sqlite', 'database' => ':memory:']]);
+        DB::purge('central');
+        DB::connection('central')->statement('CREATE TABLE migrations (migration TEXT)');
+        $this->expectException(\UnderflowException::class);
+        $this->expectExceptionMessage('central pending migrations');
+        (new ReleaseSchemaRepository)->verifyCentral();
+    }
+
+    public function test_financial_replay_requires_a_unique_request_key(): void
+    {
+        config(['database.connections.tenant' => ['driver' => 'sqlite', 'database' => ':memory:']]);
+        DB::purge('tenant');
+        $db = DB::connection('tenant');
+        foreach (['payments', 'invoices', 'cheques'] as $table) {
+            $db->statement("CREATE TABLE $table (revision INTEGER)");
+        }
+        $db->statement('CREATE TABLE financial_requests (request_key TEXT, fingerprint TEXT, response TEXT, created_at TEXT)');
+        $db->statement('CREATE INDEX ordinary_key ON financial_requests (request_key)');
+        $repo = new ReleaseSchemaRepository;
+        try {
+            $repo->verifyFinancialSchema();
+            $this->fail('Nonunique replay key accepted');
+        } catch (\RuntimeException $error) {
+            $this->assertSame(\RuntimeException::class, $error::class);
+        }
+        $db->statement('CREATE UNIQUE INDEX unique_key ON financial_requests (request_key)');
+        $repo->verifyFinancialSchema();
+    }
+
+    public function test_invalid_health_sample_does_not_reset_the_baseline(): void
+    {
+        cache()->put('accounting:db-health:rejected', 7, 600);
+        $db = \Mockery::mock(Connection::class);
+        DB::shouldReceive('connection')->with('central')->andReturn($db);
+        $db->shouldReceive('select')->once()->andReturn([
+            (object) ['Variable_name' => 'Threads_connected', 'Value' => 'unavailable'],
+            (object) ['Variable_name' => 'Connection_errors_max_connections', 'Value' => 9],
+        ]);
+        $this->artisan('accounting:db-health')->expectsOutput('Unable to read central MySQL connection metrics.')->assertFailed();
+        $this->assertSame(7, cache()->get('accounting:db-health:rejected'));
     }
 
     public function test_preflight_cannot_skip_settings(): void

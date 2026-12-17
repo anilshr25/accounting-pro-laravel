@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+manifest="$(cd "$(dirname "$0")" && pwd -P)/accounting-build-manifest.py"
 cd "${RELEASE_DIR:?}"
 php_bin="${DEPLOY_PHP:?}"
 shared="${SHARED_DIR:?}"
@@ -16,15 +17,21 @@ check_release() {
         --origin=https://accounting.royalpalmrealestate.com.np \
         --origin=https://tenant.royalpalmrealestate.com.np
 }
+verified="$shared/.accounting-verified-$RELEASE_NAME"
+exec 9>>"$shared/.accounting-migration.lock"
+flock -n 9 || fail "Another Accounting release step is running."
+sha=$(git rev-parse --verify HEAD)
+builds=$(python3 "$manifest")
+identity() {
+    printf '%s\n' "$RELEASE_NAME" "$sha" "$builds"
+}
+require_receipt() {
+    [[ -f "$1" && ! -L "$1" ]] || fail "Missing release receipt."
+    identity | cmp -s - "$1" || fail "Release or build mismatch."
+}
 case "${1:-}" in
     migrate)
-        exec 9>"$shared/.accounting-migration.lock"
-        flock -n 9 || fail "Another Accounting migration is running."
-        for site in portal frontend; do
-            [[ -s "$site/index.html" && ! -L "$site" && ! -L "$site/index.html" ]] || fail "Missing release-local $site build."
-        done
-        sha=$(git rev-parse --verify HEAD)
-        [[ ! -e "$receipt" && ! -L "$receipt" ]] || fail "Release already migrated."
+        [[ ! -e "$receipt" && ! -L "$receipt" && ! -e "$verified" && ! -L "$verified" ]] || fail "Release already migrated."
         gate="$shared/accounting-approved-$sha"
         [[ -f "$gate" && ! -L "$gate" ]] || fail "Missing maintenance and verified restore approval for $sha."
         # Consume before any writes. A failed attempt requires fresh operator review.
@@ -34,29 +41,35 @@ case "${1:-}" in
         now=$(date +%s)
         stamp=$(stat -c %Y "$claimed/approval")
         ((stamp <= now && now - stamp <= 3600)) || fail "Maintenance approval expired."
-        sha256sum portal/index.html frontend/index.html | cmp -s - "$claimed/approval" || fail "Builds differ from the approved pair."
+        printf '%s\n' "$builds" | cmp -s - "$claimed/approval" || fail "Builds differ from the approved pair."
         artisan config:cache
         artisan route:cache
         artisan view:cache
         check_release --preflight
         artisan accounting:db-health
         artisan migrate --database=central --force --isolated=1
+        check_release --central-only
         artisan tenants:migrate --force
         check_release
         artisan accounting:db-health
-        (set -C; printf '%s\n' "$sha" > "$receipt")
+        (set -C; identity > "$receipt")
         ;;
     verify)
-        [[ -f "$receipt" && ! -L "$receipt" ]] || fail "Missing migration receipt."
-        git rev-parse --verify HEAD | cmp -s - "$receipt" || fail "Migration receipt mismatch."
+        require_receipt "$receipt"
+        if [[ -e "$verified" || -L "$verified" ]]; then
+            require_receipt "$verified"
+            unlink "$verified"
+        fi
         artisan event:cache
         check_release
         artisan accounting:db-health
+        (set -C; identity > "$verified")
         ;;
     workers)
+        require_receipt "$verified"
         [[ "$(realpath "${CURRENT_DIR:?}")" == "$(pwd -P)" ]] || fail "Active release mismatch."
-        artisan queue:restart
         artisan accounting:db-health
+        artisan queue:restart
         ;;
     *) fail "Expected migrate, verify or workers." ;;
 esac

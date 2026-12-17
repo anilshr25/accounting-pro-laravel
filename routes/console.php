@@ -30,9 +30,16 @@ Artisan::command('accounting:db-health', function (DatabaseHealthRepository $rep
     }
     $stats['percent'] = round(100 * $stats['Threads_connected'] / max(1, $stats['capacity']), 2);
     $key = 'accounting:db-health:rejected';
-    $previous = cache()->get($key);
+    try {
+        $previous = cache()->get($key);
+        throw_unless($previous === null || (is_int($previous) && $previous >= 0), RuntimeException::class);
+        throw_unless(cache()->put($key, $stats['Connection_errors_max_connections'], 600), RuntimeException::class);
+    } catch (Throwable) {
+        $this->error('Cannot persist the MySQL health baseline.');
+
+        return 1;
+    }
     $rejected = $stats['Connection_errors_max_connections'];
-    cache()->put($key, $rejected, 600);
     $stats['new_rejections'] = $previous === null ? 0 : max(0, $rejected - $previous);
     $this->line(json_encode($stats, JSON_THROW_ON_ERROR));
     if ($stats['percent'] >= config('database.connection_warning_percent') || $stats['new_rejections'] > 0) {
@@ -44,8 +51,13 @@ Artisan::command('accounting:db-health', function (DatabaseHealthRepository $rep
     return 0;
 })->purpose('Check central MySQL connection capacity and rejected connections')->everyMinute()->withoutOverlapping(5);
 
-Artisan::command('accounting:release-check {--schema-only} {--preflight} {--origin=*} {--api-origin=}', function (ReleaseSchemaRepository $schemas) {
-    if ($this->option('schema-only') && ($this->option('preflight') || $this->option('origin') || $this->option('api-origin'))) {
+Artisan::command('accounting:release-check {--schema-only} {--preflight} {--central-only} {--origin=*} {--api-origin=}', function (ReleaseSchemaRepository $schemas) {
+    if ($this->option('central-only') && $this->option('preflight')) {
+        $this->error('Choose one release phase.');
+
+        return 1;
+    }
+    if ($this->option('schema-only') && ($this->option('central-only') || $this->option('preflight') || $this->option('origin') || $this->option('api-origin'))) {
         $this->error('Cannot skip production settings for preflight or origin checks.');
 
         return 1;
@@ -88,6 +100,12 @@ Artisan::command('accounting:release-check {--schema-only} {--preflight} {--orig
         if ($this->option('preflight')) {
             $count = $schemas->verifyRegistry();
             $this->info("Verified release settings and $count linked tenants.");
+
+            return 0;
+        }
+        if ($this->option('central-only')) {
+            $count = $schemas->verifyCentral();
+            $this->info("Verified central migrations and $count linked tenants.");
 
             return 0;
         }

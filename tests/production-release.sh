@@ -9,19 +9,27 @@ mkdir -p "$SHARED_DIR" "$RELEASE_DIR"/{portal,frontend}
 cd "$RELEASE_DIR"
 echo portal >portal/index.html
 echo tenant >frontend/index.html
+echo original >frontend/app.js
 cat >"$DEPLOY_PHP" <<'EOF'
 #!/bin/bash
 echo "$*" >>"$LOG"
-[[ "$2" != "${FAIL_AT:-}" ]]
+[[ "$2" != "${FAIL_AT:-}" && "$*" != *"${FAIL_FLAG:-__never__}"* ]]
 EOF
 printf '#!/bin/bash\necho abc123\n' >"$tmp/git"
 printf '#!/bin/bash\ndate +%%s\n' >"$tmp/stat"
 printf '#!/bin/bash\nexit 0\n' >"$tmp/flock"
 chmod +x "$tmp"/{php,git,stat,flock}
-approve() { sha256sum portal/index.html frontend/index.html >"$SHARED_DIR/accounting-approved-abc123"; }
+approve() { python3 "$(dirname "$script")/accounting-build-manifest.py" >"$SHARED_DIR/accounting-approved-abc123"; }
 reject() { if bash "$script" "$1"; then exit 1; fi; }
 reject verify
+reject workers
 reject migrate
+approve
+echo modified >frontend/app.js
+reject migrate
+ln -s app.js frontend/link
+reject migrate
+unlink frontend/link
 approve
 echo stale >>frontend/index.html
 reject migrate
@@ -31,12 +39,25 @@ FAIL_AT=accounting:release-check reject migrate
 ! grep -q 'artisan migrate ' "$LOG" || exit 1
 reject migrate
 approve
+FAIL_FLAG=--central-only reject migrate
+if grep -q 'artisan tenants:migrate' "$LOG"; then exit 1; fi
+approve
 FAIL_AT=tenants:migrate reject migrate
 grep -q 'migrate --database=central --force --isolated=1' "$LOG"
 reject verify
 approve
 bash "$script" migrate
+reject workers
+echo changed >frontend/app.js
+reject verify
+echo modified >frontend/app.js
 bash "$script" verify
+FAIL_AT=event:cache reject verify
+reject workers
+bash "$script" verify
+CURRENT_DIR="$tmp" reject workers
+FAIL_AT=accounting:db-health reject workers
+if grep -q 'artisan queue:restart' "$LOG"; then exit 1; fi
 bash "$script" workers
 grep -q 'artisan queue:restart' "$LOG"
 echo "Release gate tests passed"

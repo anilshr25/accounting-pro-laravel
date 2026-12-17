@@ -3,7 +3,7 @@
 Use with [the release checklist](production-release.md). The console calls
 `bash scripts/accounting-release.sh` from the candidate checkout with RELEASE_DIR,
 CURRENT_DIR, RELEASE_NAME, SHARED_DIR and DEPLOY_PHP exported. Use Linux Bash,
-flock, GNU stat, sha256sum, cmp, Git and the configured PHP executable.
+flock, GNU stat, Python 3.8+, cmp, Git and the configured PHP executable.
 
 | Saved hook | Argument | Scope |
 | --- | --- | --- |
@@ -29,7 +29,8 @@ place their extracted contents under portal/ and frontend/ in a private
 review directory outside the web root. Compare the builds to the tested pair.
 
 On RPRE as the deploy user, from that directory, set BACKEND_SHA to the full
-reviewed Git commit. Run only after all the above checks pass.
+reviewed Git commit and MANIFEST_TOOL to the absolute path of
+`scripts/accounting-build-manifest.py` from that reviewed commit. Run only after all the above checks pass.
 
 ```bash
 (
@@ -38,18 +39,20 @@ reviewed Git commit. Run only after all the above checks pass.
   [[ "${BACKEND_SHA:?}" =~ ^[0-9a-f]{40}$ ]]
   shared=/var/www/html/production/accounting/shared
   approval=$(mktemp "$shared/.approval.XXXXXXXX")
-  sha256sum portal/index.html frontend/index.html > "$approval"
+  python3 "${MANIFEST_TOOL:?}" > "$approval"
   ln "$approval" "$shared/accounting-approved-$BACKEND_SHA"
   unlink "$approval"
 )
 ```
 
 Queue a fresh full deployment pinned to BACKEND_SHA within one hour. The
-approval attests to manual checks. It binds the two entry pages and the Git
+approval attests to manual checks. It binds the paths and contents of both extracted builds and the Git
 commit. Futech verifies the complete encrypted archive digests separately.
 The hook consumes approval even on failure. Reconcile any partial migrations
 and review backups before retrying. Never automatically migrate down or reopen
-traffic on failure. Retain the release receipt for the verification stage.
+traffic on failure. Retain the migration and verification receipts through activation. The worker
+hook requires successful verification of the same release, commit and builds.
+Regenerate any earlier HTML-only approvals after reviewing both full builds.
 
 ## After activation
 

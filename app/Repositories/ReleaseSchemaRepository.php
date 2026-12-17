@@ -22,19 +22,21 @@ final class ReleaseSchemaRepository
         return $count;
     }
 
-    public function verify(): int
+    public function verifyCentral(): int
     {
         $this->verifyMigrations('central', database_path('migrations'));
-        $expected = $this->verifyRegistry();
+
+        return $this->verifyRegistry();
+    }
+
+    public function verify(): int
+    {
+        $expected = $this->verifyCentral();
         $count = 0;
         foreach (Tenant::on('central')->lazyById(100) as $tenant) {
             TenantContext::run($tenant, function () {
                 $this->verifyMigrations('tenant', database_path('migrations/tenant'));
-                $schema = Schema::connection('tenant');
-                foreach (['payments', 'invoices', 'cheques'] as $table) {
-                    throw_unless($schema->hasColumn($table, 'revision'), \RuntimeException::class);
-                }
-                throw_unless($schema->hasColumns('financial_requests', ['request_key', 'fingerprint', 'response', 'created_at']), \RuntimeException::class);
+                $this->verifyFinancialSchema();
             });
             $count++;
         }
@@ -42,6 +44,16 @@ final class ReleaseSchemaRepository
         throw_unless($count === $expected, \RuntimeException::class);
 
         return $count;
+    }
+
+    public function verifyFinancialSchema(): void
+    {
+        $schema = Schema::connection('tenant');
+        foreach (['payments', 'invoices', 'cheques'] as $table) {
+            throw_unless($schema->hasColumn($table, 'revision'), \RuntimeException::class);
+        }
+        throw_unless($schema->hasColumns('financial_requests', ['request_key', 'fingerprint', 'response', 'created_at']), \RuntimeException::class);
+        throw_unless($schema->hasIndex('financial_requests', ['request_key'], 'unique'), \RuntimeException::class);
     }
 
     private function verifyMigrations(string $connection, string $directory): void
