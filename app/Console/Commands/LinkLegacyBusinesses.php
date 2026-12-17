@@ -12,7 +12,11 @@ use RuntimeException;
 
 final class LinkLegacyBusinesses extends Command
 {
-    protected $signature = 'accounting:link-legacy {file? : Reviewed JSON list outside the web root} {--export= : Create a new private JSON template} {--apply : Write links in one transaction}';
+    protected $signature = 'accounting:link-legacy {file? : Reviewed JSON list outside the web root} {--export= : Create a new private JSON template}
+        {--domain= : Discover or export one existing unlinked tenant by its exact domain}
+        {--share-domain=* : Exact legacy domain to include in the shared group, repeat for each business}
+        {--shared-owner= : Existing owner ID in the selected group, prompted if omitted}
+        {--apply : Write links in one transaction}';
 
     protected $description = 'Verify legacy owner and domain evidence and link existing tenants (dry run by default)';
 
@@ -24,8 +28,19 @@ final class LinkLegacyBusinesses extends Command
             if (($file && $export !== null) || (! $file && $this->option('apply'))) {
                 throw new RuntimeException('Use --export alone or supply a reviewed file with --apply.');
             }
+            $domain = $this->option('domain');
+            if ($domain !== null && ($file !== null || trim($domain) === '')) {
+                throw new RuntimeException('Use --domain only for discovery or export, without a mapping file.');
+            }
+            $domains = $this->option('share-domain');
+            if ((! $file && $domains) || (! $domains && $this->option('shared-owner') !== null)) {
+                throw new RuntimeException('Owner selection requires a reviewed file and repeated --share-domain options.');
+            }
             if (! $file) {
-                $rows = $repository->discover();
+                $rows = $repository->discover($domain);
+                if ($domain !== null && (count($rows) !== 1 || $rows[0]['domain'] !== $domain)) {
+                    throw new RuntimeException('Expected exactly one unlinked tenant for this domain.');
+                }
                 $this->table(['Tenant', 'Domain', 'Owner ID'], array_map(static fn ($row) => [
                     $row['tenant_id'], $row['domain'] ?? 'Check domains', $row['owner_user_id'] ?? 'Missing or conflicting',
                 ], $rows));
@@ -71,6 +86,18 @@ final class LinkLegacyBusinesses extends Command
                 throw new RuntimeException('Invalid mapping or duplicate tenant, domain, business or email.');
             }
             $apply = $this->option('apply');
+            if ($domains) {
+                $rows = $this->selectSharedOwner($rows, $domains);
+                $this->table(['Business', 'Legacy domain', 'Original owner', 'Login owner', 'Status'], array_map(static fn ($row) => [
+                    $row['name'], $row['domain'], $row['owner_user_id'], $row['login_owner_id'] ?? $row['owner_user_id'], $row['status'],
+                ], $rows));
+                if ($apply) {
+                    $repository->link($rows, false);
+                    if (! $this->confirm('Create these business links with only the displayed login owners?')) {
+                        return self::FAILURE;
+                    }
+                }
+            }
             $count = $repository->link($rows, $apply);
             $this->info(($apply ? 'Linked' : 'Would link')." {$count} of ".count($rows).' existing tenants.');
 
@@ -82,5 +109,37 @@ final class LinkLegacyBusinesses extends Command
         }
 
         return self::FAILURE;
+    }
+
+    private function selectSharedOwner(array $rows, array $domains): array
+    {
+        $selected = array_filter($rows, static fn ($row) => in_array($row['domain'], $domains, true));
+        if (count($selected) < 2 || count($selected) !== count($domains)) {
+            throw new RuntimeException('Specify at least two distinct domains exactly as listed in the file.');
+        }
+
+        $choices = [];
+        foreach ($selected as $row) {
+            $choices[(int) $row['owner_user_id']][] = $row['name'];
+        }
+        $owner = $this->option('shared-owner');
+        if ($owner === null && $this->input->isInteractive()) {
+            $this->table(['Owner ID', 'Legacy businesses'], array_map(
+                static fn ($id, $names) => [$id, implode(', ', $names)], array_keys($choices), $choices
+            ));
+            $owner = $this->ask('Which owner ID should manage the selected businesses?');
+        }
+        if (! is_string($owner) || (string) (int) $owner !== $owner || ! isset($choices[(int) $owner])) {
+            throw new RuntimeException('Select an owner ID from the chosen domains.');
+        }
+        foreach ($rows as $i => $row) {
+            if (isset($selected[$i])) {
+                $rows[$i]['login_owner_id'] = (int) $owner;
+            } elseif ((int) $row['owner_user_id'] === (int) $owner) {
+                throw new RuntimeException('The chosen owner also owns an excluded business in this file.');
+            }
+        }
+
+        return $rows;
     }
 }

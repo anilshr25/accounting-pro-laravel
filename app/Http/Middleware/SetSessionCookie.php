@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Http\SessionCookieNames;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -26,7 +27,7 @@ class SetSessionCookie
         };
 
         if ($context !== null) {
-            config(['session.cookie' => config("session.context_cookies.$context")]);
+            config(['session.cookie' => SessionCookieNames::forContext($context)]);
         }
 
         return $next($request);
