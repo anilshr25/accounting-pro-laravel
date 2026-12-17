@@ -34,7 +34,9 @@ final class FinancialWrite
         if ($token === null && $id === null) {
             return $next($request);
         }
-        $actor = auth('owner')->user() ?? auth('sanctum')->user() ?? auth('user')->user();
+        $actor = $request->is('api/mobile/*')
+            ? $request->user('sanctum')
+            : (auth('owner')->user() ?? auth('user')->user());
         abort_unless($actor, 401);
         $key = $token === null ? null : hash('sha256', get_class($actor).'|'.$actor->getAuthIdentifier().'|'.$token);
         $fingerprint = hash('sha256', json_encode([$request->method(), $request->path(), $this->canonical($request->all())], JSON_THROW_ON_ERROR));

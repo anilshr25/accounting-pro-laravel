@@ -70,7 +70,6 @@ Route::prefix('api/mobile')
     ->middleware([
         'auth:sanctum',
         RequireActiveAccount::class,
-        'prevent_access_from_central_domains',
     ])
     ->group(function ($route) {
 
@@ -86,7 +85,6 @@ Route::prefix('api/mobile')
     ->middleware([
         'auth:sanctum',
         RequireActiveAccount::class,
-        'prevent_access_from_central_domains',
     ])
     ->group(function ($route) {
         $route->get('owner/business', [BusinessController::class, 'accessibleBusinesses']);

@@ -18,41 +18,19 @@ class CheckPermission
         ?string $permissionType = null
     ): Response {
 
-        if (auth('owner')->user()?->is_active) {
+        if ($request->is('api/mobile/*')) {
+            $user = $request->user('sanctum');
+            $tenantId = $user?->currentAccessToken()?->selected_tenant_id;
+        } else {
+            $user = auth('owner')->user() ?? auth('user')->user();
+            $tenantId = $request->session()->get('tenant_id');
+        }
+
+        if ($user instanceof OwnerUser && $user->is_active) {
             return $next($request);
         }
 
-        $user = null;
-        $tenantId = null;
-
-        if (auth('sanctum')->check()) {
-
-            $authenticatedUser = auth('sanctum')->user();
-
-            if ($authenticatedUser instanceof OwnerUser && $authenticatedUser->is_active) {
-                return $next($request);
-            }
-
-            if (! $authenticatedUser instanceof User) {
-                return response()->json([
-                    'status' => 'UNAUTHORIZED',
-                    'message' => 'Invalid authenticated user.',
-                ], 401);
-            }
-
-            $user = $authenticatedUser;
-
-            $token = $user->currentAccessToken();
-
-            $tenantId = $token?->selected_tenant_id;
-        } elseif (auth('user')->check()) {
-
-            $user = auth('user')->user();
-
-            $tenantId = session('tenant_id');
-        }
-
-        if (! $user || ! $user->is_active) {
+        if (! $user instanceof User || ! $user->is_active) {
             return response()->json([
                 'status' => 'Unauthorized',
                 'message' => 'Authentication required.',

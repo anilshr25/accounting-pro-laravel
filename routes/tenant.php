@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Http\Controllers\Tenant\Attendance\AttendanceController;
 use App\Http\Controllers\Tenant\Auth\LoginController;
-use App\Http\Controllers\Tenant\Auth\MFAController;
 use App\Http\Controllers\Tenant\BankAccount\BankAccountController;
 use App\Http\Controllers\Tenant\BankAccount\Loan\LoanController;
 use App\Http\Controllers\Tenant\BankAccount\Loan\Payment\LoanPaymentController;
@@ -72,25 +71,10 @@ use Laravel\Sanctum\Http\Controllers\CsrfCookieController;
 |
 */
 
-// SPA Sanctum CSRF cookie endpoint for tenant domains
-Route::middleware(['tenant', 'prevent_access_from_central_domains', 'web'])
+Route::middleware('web')
     ->get('/api/sanctum/csrf-cookie', [CsrfCookieController::class, 'show'])
     ->name('tenant.sanctum.csrf-cookie');
 
-// Route::group(['prefix' => 'api', 'middleware' => ['tenant', 'prevent_access_from_central_domains', 'stateful', 'web']], function ($route) {
-
-//     $route->post('check/verification-enabled', [MFAController::class, 'checkVerificationEnabled']);
-
-//     $route->post('login', [LoginController::class, 'login']);
-
-//     $route->post('verify/mfa-verification-code', [MFAController::class, 'verifyMfaVerificationCode']);
-
-//     $route->post('verify/email-verification-code', [MFAController::class, 'verifyEmailVerificationCode']);
-
-//     $route->post('request/verification-code', [MFAController::class, 'requestEmailVerificationCode']);
-// });
-
-// Tenant API routes
 Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->group(function ($route) {
 
     $route->middleware('tenant.owner')->group(function ($route): void {

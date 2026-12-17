@@ -13,6 +13,7 @@ class SetSessionCookie
         $path = $request->path();
 
         $context = match (true) {
+            $request->is('ledger/pdf/*') => $request->query('context') === 'owner' ? 'owner' : 'user',
             $request->header('X-Session-Context') === 'admin',
             str_starts_with($path, 'api/admin/') => 'admin',
 

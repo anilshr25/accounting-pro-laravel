@@ -2,6 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Helpers\TenantAccessService;
+use App\Http\Controllers\Tenant\Ledger\LedgerController;
+use App\Http\Middleware\CheckPermission;
 use App\Jobs\Admin\ProvisionApprovedBusiness;
 use App\Models\AdminUser\AdminUser;
 use App\Models\OwnerUser\OwnerUser;
@@ -18,6 +21,8 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\URL;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Stancl\Tenancy\Events\TenantCreated;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
@@ -824,5 +829,123 @@ class BusinessAccessTest extends TestCase
         $this->getJson($url)->assertForbidden();
         $this->db->table('tenant_user')->where('tenant_id', 'b')->update(['role_id' => 2, 'is_active' => false]);
         $this->getJson($url)->assertForbidden();
+    }
+
+    public static function sharedAccounts(): array
+    {
+        return [
+            'Demo owner' => ['owner', 1, ['demo']],
+            'Multi-business owner' => ['owner', 2, ['rcs', 'tmart', 'tbrothers']],
+            'Shared staff' => ['user', 1, ['demo', 'tmart']],
+            'Restricted staff' => ['user', 2, ['rcs']],
+        ];
+    }
+
+    #[DataProvider('sharedAccounts')]
+    public function test_shared_login_scopes_businesses_and_permissions(string $context, int $id, array $allowed): void
+    {
+        auth('owner')->logout();
+        $this->db->statement('alter table owner_users add column password text');
+        $password = 'test-only-password';
+        foreach ([1, 2] as $account) {
+            $this->db->table('owner_users')->updateOrInsert(['id' => $account], ['email' => "owner$account@example.test", 'password' => bcrypt($password), 'is_active' => 1]);
+            $this->db->table('users')->insert(['id' => $account, 'name' => 'Staff', 'email' => "user$account@example.test", 'password' => bcrypt($password), 'is_active' => 1]);
+        }
+        $businesses = ['demo' => 'Demo', 'rcs' => 'RCS', 'tmart' => 'T Mart', 'tbrothers' => 'T Brothers', 'disabled' => 'Disabled'];
+        foreach ($businesses as $key => $name) {
+            $this->db->table('tenants')->insert(['id' => $key]);
+            $business = $this->db->table('businesses')->insertGetId(['tenant_id' => $key, 'name' => $name, 'status' => $key === 'disabled' ? 'inactive' : 'active']);
+            $this->db->table('business_owners')->insert(['business_id' => $business, 'owner_user_id' => $key === 'demo' ? 1 : 2, 'is_primary' => 1]);
+            $this->db->table('roles')->insert(['id' => $business, 'tenant_id' => $key]);
+            $this->db->table('permissions')->insert(['id' => $business, 'name' => $key === 'demo' ? 'ledger' : 'daybook', 'type' => 'view']);
+            $this->db->table('role_permissions')->insert(['permission_id' => $business, 'role_id' => $business]);
+            $this->db->table('tenant_user')->insert(['user_id' => $key === 'rcs' ? 2 : 1, 'tenant_id' => $key, 'role_id' => $business, 'is_active' => $key !== 'tbrothers']);
+        }
+        $this->partialMock(LoginVerification::class)->shouldReceive('validCaptcha')->once()->andReturnTrue();
+        $base = 'https://tenant-api.example.test/api/auth/';
+        $credentials = ['email' => "$context$id@example.test", 'password' => $password, 'token' => 'test'];
+        $this->postJson($base.'verification-enabled', $credentials)->assertOk()->assertJsonPath('data.user_type', $context);
+        $login = $this->withHeader('X-Session-Context', $context)->postJson($base.'login', $credentials)->assertOk();
+        $this->assertEqualsCanonicalizing($allowed, array_column($login->json('data.businesses'), 'tenant_id'));
+        $list = $this->getJson($base.'business')->assertOk()->json('data');
+        $this->assertEqualsCanonicalizing($allowed, array_column(array_column($list, 'tenant'), 'id'));
+        foreach ($list as $item) {
+            $this->assertArrayNotHasKey('database', $item['tenant']);
+        }
+        foreach ($allowed as $key) {
+            $this->postJson($base.'select-business', ['tenant_id' => $key])->assertOk()->assertSessionHas('tenant_id', $key);
+            $access = $this->getJson($base.'business-access')->assertOk()->assertJsonPath('data.owner', $context === 'owner');
+            if ($context === 'user') {
+                $access->assertJsonPath('data.permissions', [$key === 'demo' ? 'ledger.view' : 'daybook.view']);
+            }
+        }
+        foreach (array_diff(array_keys($businesses), $allowed) as $key) {
+            $this->postJson($base.'select-business', ['tenant_id' => $key])->assertForbidden()->assertSessionHas('tenant_id', end($allowed));
+        }
+        $this->assertSame(0, $this->db->table('domains')->count());
+    }
+
+    public function test_session_permission_cannot_be_elevated_with_an_owner_token(): void
+    {
+        auth('owner')->logout();
+        $staff = new User(['is_active' => true]);
+        $staff->id = 3;
+        $this->actingAs($staff, 'user');
+        $this->actingAs($this->owner, 'sanctum');
+        $request = Request::create('/api/ledger');
+        $request->setLaravelSession(session()->driver());
+        $request->session()->put('tenant_id', 'demo');
+        $this->assertSame('demo', app(TenantAccessService::class)->selectedTenantId($request));
+        $result = app(CheckPermission::class)->handle($request, fn () => response('allowed'), 'ledger', 'view');
+        $this->assertSame(403, $result->getStatusCode());
+    }
+
+    public function test_ledger_links_reject_a_different_business_actor_or_modified_signature(): void
+    {
+        URL::forceRootUrl('http://localhost');
+        $request = Request::create('/api/ledger/export/pdf', 'GET', ['party_id' => 3, 'party_type' => 'customer']);
+        $request->setLaravelSession(session()->driver());
+        $request->session()->put('tenant_id', 'demo');
+        $url = app(LedgerController::class)->exportPdf($request)->getData()->url;
+        $this->assertTrue(URL::hasValidSignature(Request::create($url)));
+        $this->withSession(['tenant_id' => 'rcs'])->getJson($url)->assertForbidden();
+        $this->withSession(['tenant_id' => 'demo'])->getJson($url.'&extra=1')->assertForbidden();
+        $other = clone $this->owner;
+        $other->id = 2;
+        $this->actingAs($other, 'owner')->getJson($url)->assertForbidden();
+        $this->assertContains('permission.type:ledger,view', app('router')->getRoutes()->getByName('ledger.pdf')->middleware());
+    }
+
+    public function test_staff_login_cannot_keep_an_owner_guard_or_use_its_cookie(): void
+    {
+        $credentials = ['email' => 'member@example.test', 'password' => 'test-only-password', 'token' => 'test'];
+        $this->db->table('users')->insert(['id' => 3, 'email' => $credentials['email'], 'password' => bcrypt($credentials['password']), 'is_active' => 1]);
+        $login = 'http://localhost/api/auth/login';
+        $verification = app(LoginVerification::class);
+        $verification->issue('test', $credentials['email'], 'user', 3);
+        $this->withHeader('X-Session-Context', 'owner')->postJson($login, $credentials)->assertForbidden();
+        $this->assertAuthenticatedAs($this->owner, 'owner');
+        $verification->issue('test', $credentials['email'], 'user', 3);
+        $this->withHeader('X-Session-Context', 'user')->postJson($login, $credentials)->assertOk();
+        $this->assertGuest('owner');
+        $this->assertAuthenticated('user');
+    }
+
+    public function test_editing_a_relinked_business_keeps_it_inactive_until_explicit_portal_activation(): void
+    {
+        $this->db->table('tenants')->insert(['id' => 'tmart']);
+        $this->db->table('businesses')->insert(['id' => 1, 'tenant_id' => 'tmart', 'name' => 'T Mart', 'status' => 'inactive']);
+        $this->db->table('business_owners')->insert(['business_id' => 1, 'owner_user_id' => 1, 'is_primary' => 1]);
+        $details = ['name' => 'T Mart', 'email' => 'mart@example.test'];
+        $update = 'http://localhost/api/admin/business/1';
+        $select = 'http://localhost/api/auth/select-business';
+        $this->putJson($update, $details + ['status' => 'active'])->assertUnauthorized();
+        $this->admin();
+        $this->putJson($update, $details)->assertOk();
+        $this->assertDatabaseHas('businesses', ['tenant_id' => 'tmart', 'status' => 'inactive'], 'central');
+        $this->actingAs($this->owner, 'owner')->postJson($select, ['tenant_id' => 'tmart'])->assertForbidden();
+        $this->admin();
+        $this->putJson($update, $details + ['status' => 'active'])->assertOk();
+        $this->actingAs($this->owner, 'owner')->postJson($select, ['tenant_id' => 'tmart'])->assertOk();
     }
 }

@@ -15,33 +15,19 @@ class TenantAccessService
      */
     public function selectedTenantId(Request $request): ?string
     {
-        if (auth('sanctum')->check()) {
-
-            $user = $request->user();
-
-            if (! $user) {
-                return null;
-            }
-
-            $token = $user->currentAccessToken();
-
-            if (! $token) {
-                return null;
-            }
-
-            return $token->selected_tenant_id;
-        }
-
-        if (auth('owner')->check() || auth('user')->check()) {
+        if ($request->is('api/mobile/*')) {
+            $selected = $request->user('sanctum')?->currentAccessToken()?->selected_tenant_id;
+        } elseif (auth('owner')->check() || auth('user')->check()) {
             $selected = session('tenant_id');
-            if ($request->hasHeader('X-Selected-Business') && $request->header('X-Selected-Business') !== $selected) {
-                abort(409, 'Business changed. Refresh before continuing.');
-            }
-
-            return $selected;
+        } else {
+            return null;
         }
 
-        return null;
+        if ($request->hasHeader('X-Selected-Business') && $request->header('X-Selected-Business') !== $selected) {
+            abort(409, 'Business changed. Refresh before continuing.');
+        }
+
+        return $selected;
     }
 
     /**
@@ -50,10 +36,9 @@ class TenantAccessService
     public function ensureCallerCanAccessTenant(
         string $tenantId
     ): void {
-        $caller =
-            auth('sanctum')->user()
-            ?? auth('owner')->user()
-            ?? auth('user')->user();
+        $caller = request()->is('api/mobile/*')
+            ? auth('sanctum')->user()
+            : (auth('owner')->user() ?? auth('user')->user());
 
         if (! $caller || ! $caller->is_active) {
             throw ValidationException::withMessages([

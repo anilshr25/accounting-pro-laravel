@@ -21,17 +21,8 @@ return [
 
     'domain_model' => Domain::class,
 
-    /**
-     * The list of domains hosting your central app.
-     *
-     * Only relevant if you're using the domain or subdomain identification middleware.
-     */
-    'central_domains' => [
-        '127.0.0.1',
-        'localhost',
-        'accountingpro.local',
-        'accountingpro.com',
-    ],
+    // Business selection is authenticated through the shared session or mobile token.
+    'central_domains' => [],
 
     /**
      * Tenancy bootstrappers are executed when tenancy is initialized.

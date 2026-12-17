@@ -1,7 +1,6 @@
 <?php
 
 use App\Http\Middleware\CentralAuth;
-use App\Http\Middleware\CheckAuthMiddleware;
 use App\Http\Middleware\CheckBrowserOrigin;
 use App\Http\Middleware\CheckPermission;
 use App\Http\Middleware\EnsureMobileOwner;
@@ -16,8 +15,6 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful;
-use Stancl\Tenancy\Middleware\InitializeTenancyByDomain;
-use Stancl\Tenancy\Middleware\PreventAccessFromCentralDomains;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -42,9 +39,6 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->prepend(CheckBrowserOrigin::class);
         $middleware->alias([
             'permission.type' => CheckPermission::class,
-            'tenant' => InitializeTenancyByDomain::class,
-            'prevent_access_from_central_domains' => PreventAccessFromCentralDomains::class,
-            'user' => CheckAuthMiddleware::class,
             'tenant.owner' => EnsureTenantOwner::class,
             'mobile.owner' => EnsureMobileOwner::class,
             'stateful' => EnsureFrontendRequestsAreStateful::class,

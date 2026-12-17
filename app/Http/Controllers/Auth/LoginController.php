@@ -103,7 +103,7 @@ class LoginController extends Controller
     public function login(LoginRequest $request, LoginVerification $verification)
     {
         $proof = $verification->consume($request->token, $request->email);
-        if (! $proof) {
+        if (! $proof || $request->header('X-Session-Context', $proof[0]) !== $proof[0]) {
             return response(['status' => 'ERROR', 'message' => 'Please verify your login again.'], 403);
         }
 
@@ -131,6 +131,9 @@ class LoginController extends Controller
                 (bool) $owner->is_mfa_enabled,
             );
 
+            if (Auth::guard('user')->check()) {
+                Auth::guard('user')->logoutCurrentDevice();
+            }
             Auth::guard('owner')->login($owner);
 
             $request->session()->forget(['tenant_id', 'business_id', 'role_id', 'user_id', 'user_type']);
@@ -188,6 +191,9 @@ class LoginController extends Controller
                 (bool) $user->is_mfa_enabled,
             );
 
+            if (Auth::guard('owner')->check()) {
+                Auth::guard('owner')->logoutCurrentDevice();
+            }
             Auth::guard('user')->login($user);
 
             $request->session()->forget(['tenant_id', 'business_id', 'role_id', 'user_id', 'user_type']);

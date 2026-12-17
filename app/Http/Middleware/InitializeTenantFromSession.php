@@ -20,6 +20,13 @@ class InitializeTenantFromSession
     ): Response {
         $tenantId = $request->session()->get('tenant_id');
 
+        if ($request->routeIs('ledger.pdf')) {
+            $context = Auth::guard('owner')->check() ? 'owner' : 'user';
+            abort_unless($request->query('context') === $context
+                && $request->query('actor') === (string) Auth::guard($context)->id()
+                && $request->query('business') === (string) $tenantId, 403);
+        }
+
         if ($request->hasHeader('X-Selected-Business') && $request->header('X-Selected-Business') !== $tenantId) {
             return response()->json(['message' => 'Business changed. Refresh before continuing.'], 409);
         }
