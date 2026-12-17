@@ -3,27 +3,24 @@
 namespace App\Http\Controllers\Admin\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Auth\AdminLoginRequest;
 use App\Models\AdminUser\AdminUser;
+use App\Services\LoginVerification;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
 class AdminLoginController extends Controller
 {
-    public function login(Request $request)
+    public function login(AdminLoginRequest $request, LoginVerification $verification)
     {
-        if (!$request->token) {
-            return response([
+        if (! $verification->validCaptcha($request->validated('token'))) {
+            return response()->json([
                 'status' => 'ERROR',
-                'message' => [
-                    'Something went wrong in recaptcha !!'
-                ],
-            ], 500);
+                'message' => ['Please retry verification.'],
+            ], 422);
         }
 
-        $credentials = $request->validate([
-            'email' => ['required', 'email'],
-            'password' => ['required', 'string'],
-        ]);
+        $credentials = $request->safe()->only(['email', 'password']);
 
         if (! Auth::guard('admin')->attempt($credentials)) {
             return response()->json([
