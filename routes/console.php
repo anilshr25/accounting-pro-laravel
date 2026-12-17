@@ -15,7 +15,19 @@ Artisan::command('business:recover-stalled', function (BusinessApplicationServic
 })->purpose('Recover interrupted business approvals')->everyFiveMinutes()->withoutOverlapping(10);
 
 Artisan::command('accounting:db-health', function (DatabaseHealthRepository $repository) {
-    $stats = $repository->snapshot();
+    try {
+        $stats = $repository->snapshot();
+    } catch (Throwable) {
+        $this->error('Unable to read central MySQL connection metrics.');
+
+        return 1;
+    }
+    if (! isset($stats['Threads_connected'], $stats['Connection_errors_max_connections'], $stats['capacity'])
+        || $stats['capacity'] < 1 || ! in_array((int) config('database.connection_warning_percent'), range(1, 100), true)) {
+        $this->error('Invalid MySQL metrics or warning threshold.');
+
+        return 1;
+    }
     $stats['percent'] = round(100 * $stats['Threads_connected'] / max(1, $stats['capacity']), 2);
     $key = 'accounting:db-health:rejected';
     $previous = cache()->get($key);
@@ -32,14 +44,33 @@ Artisan::command('accounting:db-health', function (DatabaseHealthRepository $rep
     return 0;
 })->purpose('Check central MySQL connection capacity and rejected connections')->everyMinute()->withoutOverlapping(5);
 
-Artisan::command('accounting:release-check {--schema-only}', function (ReleaseSchemaRepository $schemas) {
+Artisan::command('accounting:release-check {--schema-only} {--preflight} {--origin=*} {--api-origin=}', function (ReleaseSchemaRepository $schemas) {
+    if ($this->option('schema-only') && ($this->option('preflight') || $this->option('origin') || $this->option('api-origin'))) {
+        $this->error('Cannot skip production settings for preflight or origin checks.');
+
+        return 1;
+    }
     if (! $this->option('schema-only')) {
+        $queue = config('queue.default');
+        $migration = config('tenancy.migration_parameters');
+        $origins = config('cors.allowed_origins');
+        $httpsOrigin = static fn ($url) => is_string($url) && filter_var($url, FILTER_VALIDATE_URL)
+            && preg_match('~^https://[a-z0-9.-]+(:[0-9]+)?$~iD', $url);
         $cookies = config('session.context_cookies');
         $checks = [
+            'Expected API origin' => $this->option('api-origin') === null || $this->option('api-origin') === config('app.url'),
+            'Required portal and tenant origins' => ! array_diff($this->option('origin'), $origins),
             'Production mode and debug disabled' => app()->environment('production') && ! config('app.debug'),
             'Encryption key' => filled(config('app.key')),
-            'HTTPS API URL' => str_starts_with((string) config('app.url'), 'https://'),
-            'Trusted browser origins' => filled(config('cors.allowed_origins')) && ! in_array('*', config('cors.allowed_origins'), true),
+            'HTTPS API URL' => $httpsOrigin(config('app.url')),
+            'Trusted browser origins' => count(array_unique(array_filter($origins, $httpsOrigin))) >= 2
+                && ! array_diff($origins, array_filter($origins, $httpsOrigin)) && config('cors.supports_credentials'),
+            'Central and tenant migration isolation' => config('database.default') === 'central'
+                && config('tenancy.database.central_connection') === 'central'
+                && ($migration['--database'] ?? null) === 'tenant'
+                && ($migration['--realpath'] ?? false) && ($migration['--path'] ?? []) === [database_path('migrations/tenant')],
+            'Provisioning retry window' => ! in_array($queue, ['database', 'redis'], true)
+                || (int) config("queue.connections.$queue.retry_after") > 300,
             'Secure isolated sessions' => config('session.secure') && config('session.http_only') && count(array_unique(array_filter($cookies))) === 3,
             'Persistent session and cache' => in_array(config('session.driver'), ['redis', 'database'], true) && in_array(config('cache.default'), ['redis', 'database'], true),
             'Background queue' => in_array(config('queue.default'), ['redis', 'database', 'sqs'], true),
@@ -54,6 +85,12 @@ Artisan::command('accounting:release-check {--schema-only}', function (ReleaseSc
         }
     }
     try {
+        if ($this->option('preflight')) {
+            $count = $schemas->verifyRegistry();
+            $this->info("Verified release settings and $count linked tenants.");
+
+            return 0;
+        }
         $count = $schemas->verify();
     } catch (UnderflowException $e) {
         $this->error($e->getMessage());

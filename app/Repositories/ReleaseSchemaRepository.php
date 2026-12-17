@@ -9,9 +9,23 @@ use Illuminate\Support\Facades\Schema;
 
 final class ReleaseSchemaRepository
 {
+    public function verifyRegistry(): int
+    {
+        $db = DB::connection('central');
+        $count = $db->table('tenants')->count();
+        $linked = $db->table('businesses')->join('tenants', 'tenants.id', '=', 'businesses.tenant_id')
+            ->distinct()->count('tenants.id');
+        if (! $count || $count !== $linked || $count !== $db->table('businesses')->count()) {
+            throw new \UnderflowException('Expected a nonempty one-to-one tenant and business registry. Reconcile links before migration.');
+        }
+
+        return $count;
+    }
+
     public function verify(): int
     {
         $this->verifyMigrations('central', database_path('migrations'));
+        $expected = $this->verifyRegistry();
         $count = 0;
         foreach (Tenant::on('central')->lazyById(100) as $tenant) {
             TenantContext::run($tenant, function () {
@@ -24,6 +38,8 @@ final class ReleaseSchemaRepository
             });
             $count++;
         }
+
+        throw_unless($count === $expected, \RuntimeException::class);
 
         return $count;
     }
