@@ -29,11 +29,7 @@ class BusinessController extends Controller
 
     public function store(BusinessRequest $request, BusinessApplicationService $applications)
     {
-        $data = $request->validated();
-        if ($error = $this->business->validateForCreate($data)) {
-            return response(['status' => 'ERROR', 'message' => $error], 422);
-        }
-        $applications->createFromPortal(auth('admin')->id(), $data);
+        $applications->createFromPortal(auth('admin')->id(), $request->validated());
 
         return response(['status' => 'OK', 'message' => 'Business is being created.'], 202);
     }

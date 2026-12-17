@@ -82,6 +82,11 @@ class BusinessAccessTest extends TestCase
         $before = $this->db->table('tenants')->orderBy('id')->get();
         $file = tempnam(sys_get_temp_dir(), 'legacy');
         try {
+            $single = $file.'.single';
+            $this->artisan('accounting:link-legacy', ['--domain' => 'missing.test'])->assertFailed();
+            $this->artisan('accounting:link-legacy', ['--domain' => 'rcs.test', '--export' => $single])->assertSuccessful();
+            $this->assertSame(['rcs'], array_column(json_decode(file_get_contents($single), true), 'tenant_id'));
+            unlink($single);
             $export = $file.'.json';
             $this->artisan('accounting:link-legacy', ['--export' => $export])->assertSuccessful();
             $template = json_decode(file_get_contents($export), true);
@@ -117,6 +122,50 @@ class BusinessAccessTest extends TestCase
         $this->admin();
         $this->getJson('http://localhost/api/admin/business')->assertOk()->assertJsonCount(4, 'data');
         $this->getJson('http://localhost/api/admin/business-applications')->assertOk()->assertJsonCount(0, 'data');
+    }
+
+    public function test_shared_legacy_owner_selection_preserves_demo_and_staff(): void
+    {
+        $this->db->statement('alter table tenants add column owner_user_id integer');
+        $this->db->statement('alter table domains add column domain text');
+        $rows = [];
+        foreach ([1 => 'accounting', 2 => 'rcs', 3 => 'tbrothers', 4 => 'demo'] as $id => $tenant) {
+            if ($id !== 1) {
+                $this->db->table('owner_users')->insert(['id' => $id, 'email' => $tenant.'@example.test', 'is_active' => true]);
+            }
+            $domain = $tenant.'-api.example.test';
+            $this->db->table('tenants')->insert(['id' => $tenant, 'data' => json_encode(['owner_user_id' => $id, 'tenancy_db_name' => 'existing_'.$tenant])]);
+            $this->db->table('domains')->insert(['tenant_id' => $tenant, 'domain' => $domain]);
+            $this->db->table('tenant_user')->insert(['tenant_id' => $tenant, 'user_id' => 7, 'role_id' => $id, 'is_active' => $id !== 4]);
+            $rows[] = ['tenant_id' => $tenant, 'domain' => $domain, 'owner_user_id' => $id, 'name' => $id === 1 ? 'T Mart' : $tenant, 'email' => 'contact@'.$domain, 'status' => 'active'];
+        }
+        $staff = $this->db->table('tenant_user')->orderBy('tenant_id')->get();
+        $tenants = $this->db->table('tenants')->orderBy('id')->get();
+        $file = tempnam(sys_get_temp_dir(), 'share');
+        try {
+            file_put_contents($file, json_encode($rows));
+            $args = ['file' => $file, '--share-domain' => array_slice(array_column($rows, 'domain'), 0, 3)];
+            $command = 'accounting:link-legacy';
+            $this->artisan($command, $args + ['--shared-owner' => '4'])->assertFailed();
+            $this->artisan($command, $args)->expectsQuestion('Which owner ID should manage the selected businesses?', '2')->expectsOutput('Would link 4 of 4 existing tenants.')->assertSuccessful();
+            $apply = $args + ['--shared-owner' => '2', '--apply' => true];
+            $question = 'Create these business links with only the displayed login owners?';
+            $this->artisan($command, $apply)->expectsConfirmation($question, 'no')->assertFailed();
+            $this->assertSame(0, $this->db->table('businesses')->count());
+            $this->artisan($command, $apply)->expectsConfirmation($question, 'yes')->assertSuccessful();
+            $this->artisan($command, $apply)->expectsConfirmation($question, 'yes')->expectsOutput('Linked 0 of 4 existing tenants.')->assertSuccessful();
+            $this->artisan($command, $args + ['--shared-owner' => '3'])->assertFailed();
+        } finally {
+            unlink($file);
+        }
+        $this->assertEquals($staff, $this->db->table('tenant_user')->orderBy('tenant_id')->get());
+        $this->assertEquals($tenants, $this->db->table('tenants')->orderBy('id')->get());
+        $this->assertSame(4, $this->db->table('business_owners')->count());
+        $this->assertEqualsCanonicalizing(['accounting', 'rcs', 'tbrothers'], OwnerUser::findOrFail(2)->businesses()->pluck('tenant_id')->all());
+        $this->assertSame(['demo'], OwnerUser::findOrFail(4)->businesses()->pluck('tenant_id')->all());
+        $this->assertSame(0, $this->owner->businesses()->count());
+        Event::assertNotDispatched(TenantCreated::class);
+        Bus::assertNothingDispatched();
     }
 
     private function requestBusiness(): void
@@ -626,19 +675,42 @@ class BusinessAccessTest extends TestCase
         $this->getJson($url)->assertJsonPath('data.is_active', true);
     }
 
-    public function test_closed_existing_tenant_can_be_resubmitted(): void
+    public function test_portal_only_provisions_fresh_tenants_and_preserves_legacy_records(): void
     {
         DB::setDefaultConnection('central');
         $this->admin();
         $this->db->table('tenants')->insert(['id' => 'a']);
-        $payload = ['name' => 'Existing', 'email' => 'existing@example.test', 'tenant_id' => 'a'];
+        $payload = ['name' => 'New Shop', 'email' => 'new@example.test'];
         $url = 'http://localhost/api/admin/business';
+        foreach (['tenant_id' => 'a', 'existing_tenant' => true, 'domain' => 'old.test', 'tenant' => ['id' => 'a'], 'tenancy_db_name' => 'old'] as $field => $value) {
+            $this->postJson($url, $payload + [$field => $value])->assertUnprocessable()->assertJsonValidationErrors($field);
+        }
+        Bus::assertNothingDispatched();
         $this->postJson($url, $payload)->assertAccepted();
+        $row = $this->db->table('business_applications')->first();
+        $this->assertNotSame('a', $row->tenant_id);
+        $this->assertFalse((bool) $row->existing_tenant);
+        Bus::assertDispatchedTimes(ProvisionApprovedBusiness::class, 1);
+        app(BusinessApplicationService::class)->provision($row->id);
+        $this->assertDatabaseHas('businesses', ['tenant_id' => $row->tenant_id, 'name' => 'New Shop'], 'central');
+        $this->assertDatabaseMissing('businesses', ['tenant_id' => 'a'], 'central');
+        $this->assertSame(2, $this->db->table('tenants')->count());
+        Event::assertDispatchedTimes(TenantCreated::class, 1);
+        $this->putJson($url.'/1', $payload + ['tenant' => ['id' => 'a'], 'status' => 'inactive'])->assertOk();
+        $this->assertDatabaseHas('businesses', ['tenant_id' => $row->tenant_id, 'status' => 'inactive'], 'central');
+    }
+
+    public function test_historical_existing_tenant_request_can_still_be_closed_safely(): void
+    {
+        DB::setDefaultConnection('central');
+        $this->admin();
+        $this->db->table('tenants')->insert(['id' => 'a']);
+        $this->postJson('http://localhost/api/admin/business', ['name' => 'Existing', 'email' => 'existing@example.test'])->assertAccepted();
+        $this->db->table('business_applications')->update(['tenant_id' => 'a', 'existing_tenant' => true]);
         (new ProvisionApprovedBusiness(1))->failed(new \RuntimeException('simulated worker failure'));
         $this->postJson('http://localhost/api/admin/business-applications/1/close')->assertOk();
         $this->assertDatabaseHas('business_applications', ['status' => 'closed', 'reserved_slug' => null, 'reserved_email' => null], 'central');
-        $this->assertSame(1, $this->db->table('tenants')->count());
-        $this->postJson($url, $payload)->assertAccepted();
+        $this->assertDatabaseHas('tenants', ['id' => 'a'], 'central');
     }
 
     public function test_first_owner_assigned_to_portal_business_is_primary(): void

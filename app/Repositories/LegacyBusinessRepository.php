@@ -8,13 +8,14 @@ use RuntimeException;
 
 final class LegacyBusinessRepository
 {
-    public function discover(): array
+    public function discover(?string $domain = null): array
     {
         $db = DB::connection('central');
         $rows = [];
         $tenants = $db->table('tenants as t')->useWritePdo()
             ->leftJoin('businesses as b', 'b.tenant_id', '=', 't.id')
             ->leftJoin('domains as d', 'd.tenant_id', '=', 't.id')
+            ->when($domain !== null, fn ($query) => $query->where('d.domain', $domain))
             ->whereNull('b.id')->orderBy('t.id')
             ->get(['t.id', 't.owner_user_id', 't.data', 'd.domain']);
         foreach ($tenants->groupBy('id') as $matches) {
@@ -68,10 +69,10 @@ final class LegacyBusinessRepository
                     ! $db->table('domains')->where('tenant_id', $tenant->id)->where('domain', $row['domain'])->lockForUpdate()->first()) {
                     $fail('tenant or domain mismatch');
                 }
-                $owner = $row['owner_user_id'];
-                if ($this->legacyOwner($tenant) !== (int) $owner) {
+                if ($this->legacyOwner($tenant) !== (int) $row['owner_user_id']) {
                     $fail('missing or conflicting owner evidence');
                 }
+                $owner = $row['login_owner_id'] ?? $row['owner_user_id'];
                 if (! $db->table('owner_users')->where('id', $owner)->whereNull('deleted_at')->where('is_active', true)->lockForUpdate()->first()) {
                     $fail('owner unavailable');
                 }
@@ -84,10 +85,11 @@ final class LegacyBusinessRepository
 
                     continue;
                 }
-                if ($reviews && $db->table('business_applications')->where('tenant_id', $tenant->id)->lockForUpdate()->first()) {
+                $slug = Str::slug($row['name']);
+                if ($reviews && $db->table('business_applications')->where('tenant_id', $tenant->id)
+                    ->orWhere('reserved_email', $row['email'])->orWhere('reserved_slug', $slug)->lockForUpdate()->first()) {
                     $fail('tenant reserved for business review');
                 }
-                $slug = Str::slug($row['name']);
                 if ($slug === '' || $db->table('businesses')->where('email', $row['email'])->orWhere('slug', $slug)->orWhere('name', $row['name'])->exists()) {
                     $fail('business details conflict');
                 }

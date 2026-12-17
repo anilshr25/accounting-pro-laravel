@@ -5,11 +5,9 @@ namespace App\Services\Admin\Business;
 use App\Http\Resources\Admin\Business\BusinessResource;
 use App\Models\Business\Business;
 use App\Models\OwnerUser\OwnerUser;
-use App\Models\Tenant\Tenant;
 use App\Models\User\User;
 use App\Repositories\BusinessApplicationRepository;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 class BusinessService
 {
@@ -56,29 +54,6 @@ class BusinessService
             ->get();
 
         return BusinessResource::collection($business);
-    }
-
-    public function validateForCreate(array $data): ?string
-    {
-        $slug = Str::slug($data['name']);
-
-        if ($this->business->withTrashed()->where('slug', $slug)->exists()) {
-            return 'Business with this name already exists.';
-        }
-
-        if (! empty($data['tenant_id'])) {
-            $tenant = Tenant::find($data['tenant_id']);
-
-            if (! $tenant) {
-                return 'Selected tenant does not exist.';
-            }
-
-            if ($this->business->withTrashed()->where('tenant_id', $tenant->id)->exists()) {
-                return 'Selected tenant is already assigned to a business.';
-            }
-        }
-
-        return null;
     }
 
     public function ownedBusiness(int $owner, int $id): BusinessResource
