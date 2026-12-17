@@ -26,6 +26,16 @@ Use distinct non-system schema names of up to 64 letters, digits, underscores or
 hyphens. Resolve exceptions against the approved business mapping before retrying.
 Do not rename live databases automatically.
 
+Keep tracked backend application, configuration, route, migration and release
+script files identical to the pinned commit. Remove unexpected migration files
+by rebuilding a clean candidate. Even ignored migration files block approval.
+Production tenants:migrate accepts the configured tenant connection and directory.
+Do not pass a custom --path or redirect --database to central.
+
+Scheduled and manual MySQL checks share a 60-second sampling lock. An overlapping
+sample fails the hook without changing the baseline. Confirm the other check has
+finished and review the release state before retrying.
+
 Preflight connects to each registered schema through the direct write connection.
 The production migration event repeats the selected schema check before tenant
 DDL. After central migrations the hook checks migration history, tenant targets,

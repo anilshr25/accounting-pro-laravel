@@ -16,31 +16,49 @@ Artisan::command('business:recover-stalled', function (BusinessApplicationServic
 
 Artisan::command('accounting:db-health', function (DatabaseHealthRepository $repository) {
     try {
-        $stats = $repository->snapshot();
+        $sample = cache()->lock('accounting:db-health:sample', 60)->get(function () use ($repository) {
+            try {
+                $stats = $repository->snapshot();
+            } catch (Throwable) {
+                $this->error('Unable to read central MySQL connection metrics.');
+
+                return null;
+            }
+            if (! isset($stats['Threads_connected'], $stats['Connection_errors_max_connections'], $stats['capacity'])
+                || $stats['capacity'] < 1 || ! in_array((int) config('database.connection_warning_percent'), range(1, 100), true)) {
+                $this->error('Invalid MySQL metrics or warning threshold.');
+
+                return null;
+            }
+            $stats['percent'] = round(100 * $stats['Threads_connected'] / max(1, $stats['capacity']), 2);
+            $key = 'accounting:db-health:rejected';
+            try {
+                $previous = cache()->get($key);
+                if ($previous !== null) {
+                    $previous = DatabaseHealthRepository::counter($previous);
+                }
+                throw_unless(cache()->put($key, $stats['Connection_errors_max_connections'], 600), RuntimeException::class);
+            } catch (Throwable) {
+                $this->error('Cannot persist the MySQL health baseline.');
+
+                return null;
+            }
+
+            return [$stats, $previous];
+        });
     } catch (Throwable) {
-        $this->error('Unable to read central MySQL connection metrics.');
+        $this->error('Unable to lock the MySQL health monitor.');
 
         return 1;
     }
-    if (! isset($stats['Threads_connected'], $stats['Connection_errors_max_connections'], $stats['capacity'])
-        || $stats['capacity'] < 1 || ! in_array((int) config('database.connection_warning_percent'), range(1, 100), true)) {
-        $this->error('Invalid MySQL metrics or warning threshold.');
-
-        return 1;
-    }
-    $stats['percent'] = round(100 * $stats['Threads_connected'] / max(1, $stats['capacity']), 2);
-    $key = 'accounting:db-health:rejected';
-    try {
-        $previous = cache()->get($key);
-        if ($previous !== null) {
-            $previous = DatabaseHealthRepository::counter($previous);
+    if (! is_array($sample)) {
+        if ($sample === false) {
+            $this->error('Another MySQL health sample is running.');
         }
-        throw_unless(cache()->put($key, $stats['Connection_errors_max_connections'], 600), RuntimeException::class);
-    } catch (Throwable) {
-        $this->error('Cannot persist the MySQL health baseline.');
 
         return 1;
     }
+    [$stats, $previous] = $sample;
     $rejected = $stats['Connection_errors_max_connections'];
     $stats['new_rejections'] = $previous === null ? 0 : max(0, $rejected - $previous);
     $this->line(json_encode($stats, JSON_THROW_ON_ERROR));

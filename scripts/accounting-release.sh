@@ -21,12 +21,22 @@ verified="$shared/.accounting-verified-$RELEASE_NAME"
 exec 9>>"$shared/.accounting-migration.lock"
 flock -n 9 || fail "Another Accounting release step is running."
 sha=$(git rev-parse --verify HEAD)
+check_sources() {
+    local extra
+    git diff --quiet "$sha" -- database/migrations app config routes bootstrap/app.php bootstrap/providers.php \
+        scripts/accounting-release.sh scripts/accounting-build-manifest.py \
+        || fail "Release sources differ from the approved commit."
+    extra=$(git ls-files --others -- database/migrations)
+    [[ -z "$extra" ]] || fail "Untracked migration files in candidate release."
+}
 fingerprint() {
+    check_sources
     builds=$(python3 "$manifest")
     [[ -n "$builds" ]] || fail "Missing build fingerprints."
 }
 check_unchanged() {
     local latest
+    check_sources
     latest=$(python3 "$manifest")
     [[ "$latest" == "$builds" && "$(git rev-parse --verify HEAD)" == "$sha" ]] || fail "Release changed during checks."
 }
@@ -61,7 +71,7 @@ case "${1:-}" in
         check_release --central-only
         artisan accounting:db-health
         check_unchanged
-        artisan tenants:migrate --force
+        artisan tenants:migrate --database=tenant --force
         check_release
         artisan accounting:db-health
         check_unchanged

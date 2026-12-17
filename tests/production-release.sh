@@ -17,15 +17,31 @@ if [[ "$2" == accounting:db-health && -n "${PRESSURE_AFTER_CENTRAL:-}" ]] && gre
 if [[ "$2" == "${MUTATE_AT:-}" ]]; then echo unexpected >frontend/app.js; fi
 [[ "$2" != "${FAIL_AT:-}" && "$*" != *"${FAIL_FLAG:-__never__}"* ]]
 EOF
-printf '#!/bin/bash\necho abc123\n' >"$tmp/git"
-printf '#!/bin/bash\ndate +%%s\n' >"$tmp/stat"
+git init -q
+mkdir -p database/migrations
+echo reviewed >database/migrations/approved.php
+git add database/migrations/approved.php
+git -c user.name=Fixture -c user.email=test@example.invalid -c commit.gpgsign=false commit -qm fixture
+sha=$(git rev-parse HEAD)
+# Use a fixed past timestamp so stat cannot cross a second after the gate reads now.
+printf '#!/bin/bash\necho %s\n' "$(( $(date +%s) - 1 ))" >"$tmp/stat"
 printf '#!/bin/bash\nexit 0\n' >"$tmp/flock"
-chmod +x "$tmp"/{php,git,stat,flock}
-approve() { python3 "$(dirname "$script")/accounting-build-manifest.py" >"$SHARED_DIR/accounting-approved-abc123"; }
+chmod +x "$tmp"/{php,stat,flock}
+approve() { python3 "$(dirname "$script")/accounting-build-manifest.py" >"$SHARED_DIR/accounting-approved-$sha"; }
 reject() { if bash "$script" "$1"; then exit 1; fi; }
 reject verify
 reject workers
 reject migrate
+approve
+echo altered >database/migrations/approved.php
+reject migrate
+echo reviewed >database/migrations/approved.php
+approve
+echo unreviewed >database/migrations/new.php
+reject migrate
+echo database/migrations/new.php >>.git/info/exclude
+reject migrate
+unlink database/migrations/new.php
 approve
 echo modified >frontend/app.js
 reject migrate
@@ -59,6 +75,7 @@ grep -q 'migrate --database=central --force --isolated=1' "$LOG"
 reject verify
 approve
 bash "$script" migrate
+grep -q 'artisan tenants:migrate --database=tenant --force' "$LOG"
 reject workers
 echo changed >frontend/app.js
 reject verify

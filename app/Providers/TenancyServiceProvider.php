@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\Repositories\ReleaseSchemaRepository;
+use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
@@ -97,6 +98,23 @@ class TenancyServiceProvider extends ServiceProvider
 
     public function boot()
     {
+        // Stancl dispatches MigratingDatabase before Laravel applies the CLI connection.
+        Event::listen(CommandStarting::class, static function (CommandStarting $event): void {
+            if ($event->command !== 'tenants:migrate' || ! app()->environment('production')) {
+                return;
+            }
+
+            $input = $event->input;
+            $parameters = config('tenancy.migration_parameters');
+            if (($parameters['--database'] ?? null) !== 'tenant'
+                || ($parameters['--realpath'] ?? null) !== true
+                || ($parameters['--path'] ?? null) !== [database_path('migrations/tenant')]
+                || ($input->hasParameterOption('--database') && $input->getOption('database') !== 'tenant')
+                || $input->hasParameterOption('--path')) {
+                throw new \RuntimeException('Production tenant migrations require the tenant connection and configured migration directory.');
+            }
+        });
+
         // Retries can skip JobProcessed and JobFailed. Start the next worker loop centrally.
         Queue::looping(static function () {
             if (tenancy()->initialized) {

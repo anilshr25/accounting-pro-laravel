@@ -4,13 +4,50 @@ namespace Tests\Feature;
 
 use App\Models\Tenant\Tenant;
 use App\Repositories\ReleaseSchemaRepository;
+use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Database\Connection;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Stancl\Tenancy\Events\MigratingDatabase;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\NullOutput;
 use Tests\TestCase;
 
 class ProductionGateTest extends TestCase
 {
+    public function test_production_command_rejects_migration_target_overrides(): void
+    {
+        $this->app['env'] = 'production';
+        $definition = Artisan::all()['tenants:migrate']->getDefinition();
+        $start = static function (array $options) use ($definition) {
+            $input = new ArrayInput($options, $definition);
+            event(new CommandStarting('tenants:migrate', $input, new NullOutput));
+        };
+        $start(['--database' => 'tenant']);
+        $start(['--tenants' => ['alpha']]);
+        foreach ([['--database' => 'central'], ['--path' => ['database/migrations']]] as $options) {
+            try {
+                $start($options);
+                $this->fail('Migration override accepted');
+            } catch (\RuntimeException $e) {
+                $this->assertStringContainsString('Production tenant migrations', $e->getMessage());
+            }
+        }
+    }
+
+    public function test_concurrent_health_check_preserves_baseline(): void
+    {
+        $lock = cache()->lock('accounting:db-health:sample', 60);
+        $this->assertTrue($lock->get());
+        try {
+            cache()->put('accounting:db-health:rejected', 8, 600);
+            $this->artisan('accounting:db-health')->expectsOutput('Another MySQL health sample is running.')->assertFailed();
+            $this->assertSame(8, cache()->get('accounting:db-health:rejected'));
+        } finally {
+            $lock->release();
+        }
+    }
+
     public function test_registry_must_be_nonempty_and_linked_in_both_directions(): void
     {
         config(['database.connections.central' => ['driver' => 'sqlite', 'database' => ':memory:']]);
