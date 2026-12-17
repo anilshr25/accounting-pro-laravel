@@ -17,6 +17,22 @@ migration stage or use an old frozen plan. Full releases require this script on
 the production branch. Separate portal, tenant, environment-only and older
 rollback jobs can bypass these checks. Freeze those jobs for coordinated changes.
 
+## Migration targets
+
+This deployment uses one MySQL endpoint. Tenant connections inherit the central
+template. The registry may supply a distinct schema name and per-tenant username
+and password. Check legacy records for other connection overrides before release.
+Use distinct non-system schema names of up to 64 letters, digits, underscores or
+hyphens. Resolve exceptions against the approved business mapping before retrying.
+Do not rename live databases automatically.
+
+Preflight connects to each registered schema through the direct write connection.
+The production migration event repeats the selected schema check before tenant
+DDL. After central migrations the hook checks migration history, tenant targets,
+database pressure and build fingerprints again before migrating any tenant.
+If this phase fails, central changes may already be committed. Keep traffic paused
+and follow the recovery checklist.
+
 ## One-use approval
 
 Pause traffic and mobile writes, drain workers, stop processing and scheduling,

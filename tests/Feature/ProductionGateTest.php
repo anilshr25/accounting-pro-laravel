@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Models\Tenant\Tenant;
 use App\Repositories\ReleaseSchemaRepository;
 use Illuminate\Database\Connection;
 use Illuminate\Support\Facades\DB;
+use Stancl\Tenancy\Events\MigratingDatabase;
 use Tests\TestCase;
 
 class ProductionGateTest extends TestCase
@@ -59,6 +61,57 @@ class ProductionGateTest extends TestCase
                 $this->assertStringContainsString('database names', $e->getMessage());
             }
         }
+    }
+
+    public function test_registry_rejects_database_routing_overrides(): void
+    {
+        config(['database.connections.central' => ['driver' => 'sqlite', 'database' => ':memory:']]);
+        DB::purge('central');
+        $db = DB::connection('central');
+        $db->statement('CREATE TABLE tenants (id TEXT PRIMARY KEY, data TEXT)');
+        $db->statement('CREATE TABLE businesses (tenant_id TEXT)');
+        $db->table('tenants')->insert(['id' => 'alpha']);
+        $db->table('businesses')->insert(['tenant_id' => 'alpha']);
+        foreach (['connection', 'url', 'host', 'database', 'write', 'unix_socket'] as $key) {
+            $db->table('tenants')->update(['data' => json_encode(['tenancy_db_'.$key => 'other'])]);
+            try {
+                (new ReleaseSchemaRepository)->verifyRegistry();
+                $this->fail('Unexpected database routing was accepted');
+            } catch (\UnderflowException $e) {
+                $this->assertStringContainsString('routing overrides', $e->getMessage());
+            }
+        }
+    }
+
+    public function test_production_migration_event_checks_actual_write_schema(): void
+    {
+        $tenant = new Tenant(['id' => 'alpha']);
+        $central = \Mockery::mock(Connection::class);
+        $central->shouldReceive('getDatabaseName')->andReturn('central');
+        $db = \Mockery::mock(Connection::class);
+        DB::shouldReceive('connection')->with('central')->andReturn($central);
+        DB::shouldReceive('getDefaultConnection')->andReturn('tenant');
+        DB::shouldReceive('connection')->with('tenant')->andReturn($db);
+        $db->shouldReceive('selectOne')->with('SELECT DATABASE() AS active_schema', [], false)->twice()
+            ->andReturn((object) ['active_schema' => 'tenant_alpha'], (object) ['active_schema' => 'tenant_beta']);
+        $this->app['env'] = 'production';
+        event(new MigratingDatabase($tenant));
+        $this->expectException(\UnderflowException::class);
+        $this->expectExceptionMessage('active tenant write connection');
+        event(new MigratingDatabase($tenant));
+    }
+
+    public function test_pressure_gate_uses_actual_utilization_before_rounding(): void
+    {
+        config(['database.connection_warning_percent' => 80]);
+        $db = \Mockery::mock(Connection::class);
+        DB::shouldReceive('connection')->with('central')->andReturn($db);
+        $db->shouldReceive('selectOne')->andReturn((object) ['capacity' => 25000]);
+        $db->shouldReceive('select')->andReturn([
+            (object) ['Variable_name' => 'Threads_connected', 'Value' => 19999],
+            (object) ['Variable_name' => 'Connection_errors_max_connections', 'Value' => 0],
+        ]);
+        $this->artisan('accounting:db-health')->assertSuccessful();
     }
 
     public function test_numeric_redis_baselines_and_invalid_capacity(): void

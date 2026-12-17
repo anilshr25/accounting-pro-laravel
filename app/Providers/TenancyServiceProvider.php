@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Repositories\ReleaseSchemaRepository;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
@@ -51,6 +52,13 @@ class TenancyServiceProvider extends ServiceProvider
 
             // Database events
             Events\DatabaseCreated::class => [],
+            Events\MigratingDatabase::class => [
+                static function (Events\MigratingDatabase $event): void {
+                    if (app()->environment('production')) {
+                        app(ReleaseSchemaRepository::class)->verifyActiveTarget($event->tenant);
+                    }
+                },
+            ],
             Events\DatabaseMigrated::class => [],
             Events\DatabaseSeeded::class => [],
             Events\DatabaseRolledBack::class => [],

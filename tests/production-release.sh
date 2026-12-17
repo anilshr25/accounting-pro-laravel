@@ -13,6 +13,7 @@ echo original >frontend/app.js
 cat >"$DEPLOY_PHP" <<'EOF'
 #!/bin/bash
 echo "$*" >>"$LOG"
+if [[ "$2" == accounting:db-health && -n "${PRESSURE_AFTER_CENTRAL:-}" ]] && grep -q -- '--central-only' "$LOG"; then exit 1; fi
 if [[ "$2" == "${MUTATE_AT:-}" ]]; then echo unexpected >frontend/app.js; fi
 [[ "$2" != "${FAIL_AT:-}" && "$*" != *"${FAIL_FLAG:-__never__}"* ]]
 EOF
@@ -46,6 +47,11 @@ FAIL_AT=accounting:release-check reject migrate
 reject migrate
 approve
 FAIL_FLAG=--central-only reject migrate
+: >"$LOG"
+approve
+PRESSURE_AFTER_CENTRAL=1 reject migrate
+grep -q -- '--central-only' "$LOG"
+reject verify
 if grep -q 'artisan tenants:migrate' "$LOG"; then exit 1; fi
 approve
 FAIL_AT=tenants:migrate reject migrate

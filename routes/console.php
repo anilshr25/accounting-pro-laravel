@@ -44,7 +44,7 @@ Artisan::command('accounting:db-health', function (DatabaseHealthRepository $rep
     $rejected = $stats['Connection_errors_max_connections'];
     $stats['new_rejections'] = $previous === null ? 0 : max(0, $rejected - $previous);
     $this->line(json_encode($stats, JSON_THROW_ON_ERROR));
-    if ($stats['percent'] >= config('database.connection_warning_percent') || $stats['new_rejections'] > 0) {
+    if (100 * $stats['Threads_connected'] >= $stats['capacity'] * config('database.connection_warning_percent') || $stats['new_rejections'] > 0) {
         logger()->warning('MySQL connection pressure', $stats);
 
         return 1;

@@ -59,6 +59,8 @@ case "${1:-}" in
         check_unchanged
         artisan migrate --database=central --force --isolated=1
         check_release --central-only
+        artisan accounting:db-health
+        check_unchanged
         artisan tenants:migrate --force
         check_release
         artisan accounting:db-health
