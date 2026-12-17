@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\SessionCookieNames;
 use App\Repositories\DatabaseHealthRepository;
 use App\Repositories\ReleaseSchemaRepository;
 use App\Services\BusinessApplicationService;
@@ -108,7 +109,7 @@ Artisan::command('accounting:release-check {--schema-only} {--preflight} {--cent
                 && TenantMigrationPolicy::configuredForProduction(),
             'Provisioning retry window' => ! in_array($queue, ['database', 'redis'], true)
                 || (int) config("queue.connections.$queue.retry_after") > 300,
-            'Secure isolated sessions' => config('session.secure') && config('session.http_only') && count(array_unique(array_filter($cookies))) === 3,
+            'Secure isolated sessions' => config('session.secure') && config('session.http_only') && SessionCookieNames::valid($cookies),
             'Persistent session and cache' => in_array(config('session.driver'), ['redis', 'database'], true) && in_array(config('cache.default'), ['redis', 'database'], true),
             'Background queue' => in_array(config('queue.default'), ['redis', 'database', 'sqs'], true),
             'CAPTCHA' => config('recaptcha.enabled') && filled(config('recaptcha.secret_key')),

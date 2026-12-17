@@ -17,6 +17,21 @@ class ReleaseSettingsTest extends TestCase
             ->assertFailed();
     }
 
+    public function test_stale_session_settings_keep_contexts_separate_and_block_release(): void
+    {
+        foreach ([null, ['admin' => null], ['admin' => 'a', 'owner' => 'a', 'user' => 'u'], ['admin' => 'bad name', 'owner' => 'o', 'user' => 'u']] as $names) {
+            config(['session.context_cookies' => $names, 'session.secure' => true, 'session.http_only' => true]);
+            foreach (['admin', 'owner', 'user'] as $role) {
+                $request = Request::create('/api/auth/verify');
+                $request->headers->set('X-Session-Context', $role);
+                (new SetSessionCookie)->handle($request, fn () => response('ok'));
+                $this->assertSame("accounting_{$role}_session", config('session.cookie'));
+            }
+            $this->artisan('accounting:release-check --preflight')
+                ->expectsOutput('Secure isolated sessions')->assertFailed();
+        }
+    }
+
     public function test_each_session_uses_its_cached_cookie_name(): void
     {
         foreach (['admin', 'owner', 'user'] as $role) {
