@@ -9,6 +9,7 @@ class PaymentResource extends JsonResource
     public function toArray($request)
     {
         return [
+            'revision' => (int) ($this->revision ?? 1),
             'id' => $this->id,
             'party_id' => $this->party_id,
             'party' => $this->party->name ?? null,

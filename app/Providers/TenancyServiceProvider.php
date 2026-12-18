@@ -4,14 +4,17 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Repositories\ReleaseSchemaRepository;
+use App\Tenancy\TenantMigrationPolicy;
+use Illuminate\Console\Events\CommandStarting;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Stancl\JobPipeline\JobPipeline;
 use Stancl\Tenancy\Events;
 use Stancl\Tenancy\Jobs;
 use Stancl\Tenancy\Listeners;
-use Stancl\Tenancy\Middleware;
 
 class TenancyServiceProvider extends ServiceProvider
 {
@@ -49,18 +52,15 @@ class TenancyServiceProvider extends ServiceProvider
                 })->shouldBeQueued(false), // `false` by default, but you probably want to make this `true` for production.
             ],
 
-            // Domain events
-            Events\CreatingDomain::class => [],
-            Events\DomainCreated::class => [],
-            Events\SavingDomain::class => [],
-            Events\DomainSaved::class => [],
-            Events\UpdatingDomain::class => [],
-            Events\DomainUpdated::class => [],
-            Events\DeletingDomain::class => [],
-            Events\DomainDeleted::class => [],
-
             // Database events
             Events\DatabaseCreated::class => [],
+            Events\MigratingDatabase::class => [
+                static function (Events\MigratingDatabase $event): void {
+                    if (app()->environment('production')) {
+                        app(ReleaseSchemaRepository::class)->verifyActiveTarget($event->tenant);
+                    }
+                },
+            ],
             Events\DatabaseMigrated::class => [],
             Events\DatabaseSeeded::class => [],
             Events\DatabaseRolledBack::class => [],
@@ -99,10 +99,29 @@ class TenancyServiceProvider extends ServiceProvider
 
     public function boot()
     {
+        // Stancl dispatches MigratingDatabase before Laravel applies the CLI connection.
+        Event::listen(CommandStarting::class, static function (CommandStarting $event): void {
+            if ($event->command !== 'tenants:migrate' || ! app()->environment('production')) {
+                return;
+            }
+
+            $input = $event->input;
+            if (! TenantMigrationPolicy::configuredForProduction()
+                || ($input->hasParameterOption('--database') && $input->getOption('database') !== 'tenant')
+                || $input->hasParameterOption(['--path', '--schema-path', '--graceful'])) {
+                throw new \RuntimeException('Production tenant migrations require the tenant connection and configured migration directory.');
+            }
+        });
+
+        // Retries can skip JobProcessed and JobFailed. Start the next worker loop centrally.
+        Queue::looping(static function () {
+            if (tenancy()->initialized) {
+                tenancy()->end();
+            }
+        });
         $this->bootEvents();
         $this->mapRoutes();
 
-        $this->makeTenancyMiddlewareHighestPriority();
     }
 
     protected function bootEvents()
@@ -131,23 +150,5 @@ class TenancyServiceProvider extends ServiceProvider
                     ->group(base_path('routes/mobile.php'));
             }
         });
-    }
-
-    protected function makeTenancyMiddlewareHighestPriority()
-    {
-        $tenancyMiddleware = [
-            // Even higher priority than the initialization middleware
-            Middleware\PreventAccessFromCentralDomains::class,
-
-            Middleware\InitializeTenancyByDomain::class,
-            Middleware\InitializeTenancyBySubdomain::class,
-            Middleware\InitializeTenancyByDomainOrSubdomain::class,
-            Middleware\InitializeTenancyByPath::class,
-            Middleware\InitializeTenancyByRequestData::class,
-        ];
-
-        foreach (array_reverse($tenancyMiddleware) as $middleware) {
-            $this->app[\Illuminate\Contracts\Http\Kernel::class]->prependToMiddlewarePriority($middleware);
-        }
     }
 }

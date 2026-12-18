@@ -14,16 +14,17 @@ class AssignBusinessRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'access_version' => [$this->isMethod('put') ? 'required' : 'sometimes', 'string', 'size:64'],
             'tenant_id' => [
                 'required',
                 'string',
-                'exists:tenants,id',
+                'exists:central.tenants,id',
             ],
 
             'role_id' => [
                 'required',
                 'integer',
-                'exists:roles,id',
+                'exists:central.roles,id',
             ],
 
             'is_active' => [

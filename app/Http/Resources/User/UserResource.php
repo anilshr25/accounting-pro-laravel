@@ -2,12 +2,15 @@
 
 namespace App\Http\Resources\User;
 
+use App\Helpers\TenantAccessService;
+use App\Repositories\StaffMembershipRepository;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
-use App\Helpers\TenantAccessService;
 
 class UserResource extends JsonResource
 {
+    public ?array $managedAccess = null;
+
     public function toArray(Request $request): array
     {
         $tenantId = app(TenantAccessService::class)
@@ -24,6 +27,7 @@ class UserResource extends JsonResource
             'name' => $this->name,
             'email' => $this->email,
             'role' => $tenantUser?->role?->name,
+            'access_version' => $tenantUser?->role ? StaffMembershipRepository::version($tenantUser) : null,
             'permissions' => $tenantUser?->role?->permissions
                 ? $tenantUser->role->permissions->map(function ($permission) {
                     return [
@@ -33,7 +37,8 @@ class UserResource extends JsonResource
                     ];
                 })->values()
                 : [],
-        'is_active' => (bool) ($tenantUser?->is_active ?? false),
+            'memberships' => $this->when($this->managedAccess !== null, $this->managedAccess),
+            'is_active' => (bool) ($tenantUser?->is_active ?? false),
 
             'business' => [
                 'tenant_id' => $tenant?->id,

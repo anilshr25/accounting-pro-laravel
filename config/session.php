@@ -3,6 +3,11 @@
 use Illuminate\Support\Str;
 
 return [
+    'context_cookies' => [
+        'admin' => env('ADMIN_SESSION_COOKIE', 'accounting_admin_session'),
+        'owner' => env('OWNER_SESSION_COOKIE', 'accounting_owner_session'),
+        'user' => env('USER_SESSION_COOKIE', 'accounting_user_session'),
+    ],
 
     /*
     |--------------------------------------------------------------------------
@@ -73,7 +78,7 @@ return [
     |
     */
 
-    'connection' => env('SESSION_CONNECTION'),
+    'connection' => env('SESSION_CONNECTION', 'central'),
 
     /*
     |--------------------------------------------------------------------------

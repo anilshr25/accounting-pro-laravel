@@ -25,7 +25,7 @@ class BusinessResource extends JsonResource
             'status' => $this->status,
             'tenant' => [
                 'id' => $this->tenant?->id,
-                'database' => $this->tenant?->tenancy_db_name,
+                'database' => $this->when($request->is('api/admin/*'), fn () => $this->tenant?->tenancy_db_name),
             ],
             'owners' => $this->whenLoaded('owners', function () {
                 return $this->owners->map(function ($owner) {

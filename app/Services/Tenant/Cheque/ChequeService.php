@@ -2,16 +2,18 @@
 
 namespace App\Services\Tenant\Cheque;
 
-use Illuminate\Support\Facades\DB;
-use App\Models\Tenant\Cheque\Cheque;
-use App\Services\Tenant\Ledger\LedgerService;
 use App\Http\Resources\Tenant\Cheque\ChequeResource;
+use App\Models\Tenant\Cheque\Cheque;
+use App\Repositories\PaymentPostingRepository;
+use App\Services\Tenant\Ledger\PartyPostingService;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
 
 class ChequeService
 {
     protected $cheque;
-    public function __construct(Cheque $cheque)
+
+    public function __construct(Cheque $cheque, private readonly PaymentPostingRepository $posting, private readonly PartyPostingService $ledger)
     {
         $this->cheque = $cheque;
     }
@@ -22,8 +24,8 @@ class ChequeService
 
         [$startYear] = explode('/', $fiscalYear);
 
-        $mitiFrom = $startYear . '-04-01';
-        $mitiUpto = ($startYear + 1) . '-03-31';
+        $mitiFrom = $startYear.'-04-01';
+        $mitiUpto = ($startYear + 1).'-03-31';
 
         $bankAccountIds = $request->input('bank_account_ids', []);
 
@@ -31,60 +33,60 @@ class ChequeService
             $bankAccountIds = json_decode($bankAccountIds, true) ?? [];
         }
 
-        if (!is_array($bankAccountIds)) {
+        if (! is_array($bankAccountIds)) {
             $bankAccountIds = [];
         }
 
         $query = $this->cheque
             ->whereBetween('miti', [$mitiFrom, $mitiUpto])
 
-            ->when(!empty($bankAccountIds), function ($q) use ($bankAccountIds) {
+            ->when(! empty($bankAccountIds), function ($q) use ($bankAccountIds) {
                 $q->whereIn('bank_account_id', $bankAccountIds);
             })
 
             ->when(
                 $request->filled('party_type'),
-                fn($q) => $q->where('party_type', $request->party_type)
+                fn ($q) => $q->where('party_type', $request->party_type)
             )
 
             ->when(
                 $request->filled('party_id'),
-                fn($q) => $q->where('party_id', $request->party_id)
+                fn ($q) => $q->where('party_id', $request->party_id)
             )
 
             ->when(
                 $request->filled('type'),
-                fn($q) => $q->where('type', $request->type)
+                fn ($q) => $q->where('type', $request->type)
             )
 
             ->when(
                 $request->filled('cheque_number'),
-                fn($q) => $q->where('cheque_number', 'like', "%{$request->cheque_number}%")
+                fn ($q) => $q->where('cheque_number', 'like', "%{$request->cheque_number}%")
             )
 
             ->when(
                 $request->filled('amount'),
-                fn($q) => $q->where('amount', $request->amount)
+                fn ($q) => $q->where('amount', $request->amount)
             )
 
             ->when(
                 $request->filled('date_from'),
-                fn($q) => $q->whereDate('date', '>=', $request->date_from)
+                fn ($q) => $q->whereDate('date', '>=', $request->date_from)
             )
 
             ->when(
                 $request->filled('date_upto'),
-                fn($q) => $q->whereDate('date', '<=', $request->date_upto)
+                fn ($q) => $q->whereDate('date', '<=', $request->date_upto)
             )
 
             ->when(
                 $request->filled('miti_from'),
-                fn($q) => $q->where('miti', '>=', $request->miti_from)
+                fn ($q) => $q->where('miti', '>=', $request->miti_from)
             )
 
             ->when(
                 $request->filled('miti_upto'),
-                fn($q) => $q->where('miti', '<=', $request->miti_upto)
+                fn ($q) => $q->where('miti', '<=', $request->miti_upto)
             )
 
             ->when($request->filled('search'), function ($q) use ($request) {
@@ -132,7 +134,7 @@ class ChequeService
             $request->filled('miti_from') ||
             $request->filled('miti_upto');
 
-        if (count($bankAccountIds) <= 1 && !$hasDateOrMitiFilter) {
+        if (count($bankAccountIds) <= 1 && ! $hasDateOrMitiFilter) {
             $summaryQuery->whereDate('date', '<=', Carbon::today());
         }
 
@@ -170,10 +172,9 @@ class ChequeService
             ),
         ];
 
-
         $query->when(
             $request->filled('status'),
-            fn($q) => $q->where('status', $request->status)
+            fn ($q) => $q->where('status', $request->status)
         );
 
         if ($request->status === 'pending') {
@@ -204,105 +205,75 @@ class ChequeService
         ];
     }
 
-    public function store($data, $user)
+    public function store($data)
     {
-        try {
-            if (!empty($user)) {
-                return DB::transaction(function () use ($data, $user) {
-                    $cheque = new Cheque($data);
-
-                    $cheque->party()->associate($user);
-
-                    $cheque->save();
-
-                    LedgerService::postCheaque($cheque);
-
-                    return $cheque;
-                });
+        return DB::transaction(function () use ($data) {
+            $party = $this->posting->lockParty($data['type'], $data['party_id']);
+            $cheque = $this->posting->saveCheque($data, $party);
+            if ($cheque->status === 'cancelled') {
+                $this->posting->cancel($cheque);
             } else {
-                return $this->cheque->create($data);
+                $this->ledger->append($cheque);
             }
-        } catch (\Exception $ex) {
-            return false;
-        }
+
+            return $cheque;
+        }, 3);
     }
 
     public function find($id, $resource = false)
     {
         $cheque = $this->cheque->find($id);
-        if (!$cheque) {
+        if (! $cheque) {
             return null;
         }
+
         return $resource ? new ChequeResource($cheque) : $cheque;
     }
 
     public function update($id, $data)
     {
-        try {
-            $cheque = $this->find($id);
-            if (!$cheque) {
-                return false;
+        return DB::transaction(function () use ($id, $data) {
+            $cheque = $this->posting->lockCheque($id);
+            $oldType = $cheque->party_type;
+            $oldId = $cheque->party_id;
+            $date = $cheque->date->toDateString();
+            $this->posting->lockParty($oldType, $oldId);
+            $party = $this->posting->lockParty($data['type'] ?? $oldType, $data['party_id'] ?? $oldId);
+            $this->posting->saveCheque($data, $party, $cheque);
+            if ($cheque->status === 'cancelled') {
+                $this->posting->cancel($cheque);
+            } else {
+                $this->ledger->post($cheque, 0);
             }
-            $updated = $cheque->update($data);
-            if ($updated) {
-                LedgerService::syncChequeLedger($cheque);
+            if ($oldType !== $cheque->party_type || $oldId != $cheque->party_id) {
+                $this->ledger->rebuild($oldType, $oldId, $date);
+                $date = $cheque->date->toDateString();
             }
-            return $updated;
-        } catch (\Exception $ex) {
-            return false;
-        }
+            $this->ledger->rebuild($cheque->party_type, $cheque->party_id, min($date, $cheque->date->toDateString()));
+
+            return true;
+        }, 3);
     }
 
     public function chequeClear($id, $data)
     {
-        try {
-            $cheque = $this->find($id);
-            if (!$cheque) {
-                return false;
-            }
-            return $cheque->update($data);
-        } catch (\Exception $ex) {
-            return false;
-        }
+        return $this->update($id, $data);
     }
 
     public function chequeCancel($id, $data)
     {
-        try {
-            $cheque = $this->find($id);
-            if (!$cheque) {
-                return false;
-            }
-            LedgerService::deleteCheque($cheque->id);
-
-            return $cheque->update($data);
-        } catch (\Exception $ex) {
-            return false;
-        }
+        return $this->update($id, $data);
     }
 
     public function delete($id)
     {
-        try {
-            DB::transaction(function () use ($id) {
-
-                $cheque = $this->find($id);
-
-                if (!$cheque) {
-                    throw new \Exception('Cheque not found');
-                }
-
-                LedgerService::deleteByReference(
-                    'cheque',
-                    $cheque->id
-                );
-
-                $cheque->delete();
-            });
+        return DB::transaction(function () use ($id) {
+            $cheque = $this->posting->lockCheque($id);
+            $this->posting->lockParty($cheque->party_type, $cheque->party_id);
+            $this->posting->remove($cheque);
+            $this->ledger->rebuild($cheque->party_type, $cheque->party_id, $cheque->date->toDateString());
 
             return true;
-        } catch (\Exception $ex) {
-            return false;
-        }
+        }, 3);
     }
 }

@@ -2,14 +2,16 @@
 
 namespace App\Http\Resources\Tenant\Invoice;
 
-use Illuminate\Http\Resources\Json\JsonResource;
 use App\Helpers\IdHelper;
+use App\Http\Resources\Tenant\Invoice\Item\InvoiceItemResource;
+use Illuminate\Http\Resources\Json\JsonResource;
 
 class InvoiceResource extends JsonResource
 {
     public function toArray($request)
     {
         return [
+            'revision' => (int) ($this->revision ?? 1),
             // 'id' => IdHelper::encode($this->id),
             // 'customer_id' => IdHelper::encode($this->customer_id),
             'id' => $this->id,
@@ -25,7 +27,7 @@ class InvoiceResource extends JsonResource
             'remarks' => $this->remarks,
             'shift' => $this->shift,
             'type' => $this->type,
-            'items' => \App\Http\Resources\Tenant\Invoice\Item\InvoiceItemResource::collection($this->whenLoaded('items')),
+            'items' => InvoiceItemResource::collection($this->whenLoaded('items')),
         ];
     }
 }

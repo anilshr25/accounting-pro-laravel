@@ -1,33 +1,39 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Admin\Auth\AdminLoginController;
 use App\Http\Controllers\Admin\Business\BusinessController;
-use App\Http\Controllers\OwnerUser\OwnerUserController;
-use App\Http\Controllers\User\UserController;
-use App\Http\Controllers\Role\RoleController;
-use App\Http\Controllers\Permission\PermissionController;
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\BusinessAccessController;
+use App\Http\Controllers\BusinessApplicationController;
+use App\Http\Controllers\OwnerUser\OwnerUserController;
+use App\Http\Controllers\Permission\PermissionController;
+use App\Http\Controllers\Role\RoleController;
+use App\Http\Controllers\User\UserController;
+use App\Http\Middleware\RequireActiveAccount;
+use Illuminate\Support\Facades\Route;
 
-Route::get('/health-check', fn() => response()->json(['status' => 'OK']));
+Route::get('/health-check', fn () => response()->json(['status' => 'OK']));
 
 Route::group([
     'prefix' => 'admin',
     'middleware' => ['web'],
 ], function ($route) {
 
-
     $route->post('login', [
         AdminLoginController::class,
         'login',
     ]);
 
-    Route::middleware(['auth:admin'])->group(function ($route) {
+    Route::middleware(['auth:admin', RequireActiveAccount::class])->group(function ($route) {
 
-        $route->get('profile', [AdminLoginController::class, 'profile',]);
+        $route->get('business-applications', [BusinessApplicationController::class, 'index']);
+        $route->post('business-applications/{id}/{decision}', [BusinessApplicationController::class, 'review'])
+            ->whereNumber('id')->whereIn('decision', ['approve', 'reject', 'close']);
 
-        $route->post('logout', [AdminLoginController::class, 'logout',]);
-        $route->get('verify', [AdminLoginController::class, 'verify',]);
+        $route->get('profile', [AdminLoginController::class, 'profile']);
+
+        $route->post('logout', [AdminLoginController::class, 'logout']);
+        $route->get('verify', [AdminLoginController::class, 'verify']);
 
         $route->get('/owner-user', [OwnerUserController::class, 'index']);
         $route->post('/owner-user', [OwnerUserController::class, 'store']);
@@ -58,7 +64,12 @@ Route::group([
     });
 });
 
-Route::prefix('owner')->middleware(['web', 'auth:owner',])->group(function ($route) {
+Route::prefix('owner')->middleware(['web', 'auth:owner', RequireActiveAccount::class])->group(function ($route) {
+
+    $route->get('business-applications', [BusinessApplicationController::class, 'mine']);
+    $route->post('business-applications/{id}/read/{status}', [BusinessApplicationController::class, 'acknowledge'])
+        ->whereNumber('id')->whereIn('status', ['approved', 'rejected', 'failed', 'closed']);
+    $route->post('business-applications', [BusinessApplicationController::class, 'store'])->middleware('throttle:10,1');
 
     $route->get('/business', [BusinessController::class, 'indexOwned']);
     $route->post('/business', [BusinessController::class, 'store']);
@@ -107,13 +118,14 @@ Route::prefix('auth')->middleware(['web'])->group(function ($route) {
     $route->post('/verification-enabled', [LoginController::class, 'checkVerificationEnabled']);
     $route->post('/login', [LoginController::class, 'login'])->name('auth.login');
 
-    Route::middleware(['auth:owner,user'])->group(function ($route) {
+    Route::middleware(['auth:owner,user', RequireActiveAccount::class])->group(function ($route) {
+        $route->get('/business-access', BusinessAccessController::class);
         $route->get('/business', [BusinessController::class, 'accessibleBusinesses']);
         $route->post('/select-business', [LoginController::class, 'selectBusiness']);
         $route->get('/verify', [LoginController::class, 'verify'])->name('auth.verify');
         $route->post('/logout', [LoginController::class, 'logout'])->name('auth.logout');
         $route->post('/change-password', [LoginController::class, 'changePassword'])->name('auth.change-password');
         $route->get('/user', [UserController::class, 'index'])
-        ->middleware('permission.type:user,view');
+            ->middleware('permission.type:user,view');
     });
 });

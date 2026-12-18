@@ -2,28 +2,29 @@
 
 namespace App\Services\Tenant\Payment;
 
-use Exception;
-use Illuminate\Support\Facades\DB;
-use App\Models\Tenant\Payment\Payment;
-use App\Services\Tenant\Ledger\LedgerService;
 use App\Http\Resources\Tenant\Payment\PaymentResource;
+use App\Models\Tenant\Payment\Payment;
+use App\Repositories\PaymentPostingRepository;
+use App\Services\Tenant\Ledger\PartyPostingService;
+use Illuminate\Support\Facades\DB;
 
 class PaymentService
 {
     protected $payment;
 
-    public function __construct(Payment $payment)
+    public function __construct(Payment $payment, private readonly PaymentPostingRepository $posting, private readonly PartyPostingService $ledger)
     {
         $this->payment = $payment;
     }
+
     public function paginate($request, $limit = 25)
     {
         $fiscalYear = $request->input('fiscal_year');
 
         [$startYear] = explode('/', $fiscalYear);
 
-        $mitiFrom = $startYear . '-04-01';
-        $mitiUpto = ($startYear + 1) . '-03-31';
+        $mitiFrom = $startYear.'-04-01';
+        $mitiUpto = ($startYear + 1).'-03-31';
 
         $payment = $this->payment
             ->whereBetween('miti', [$mitiFrom, $mitiUpto])
@@ -81,109 +82,79 @@ class PaymentService
             })
             ->when(
                 $request->filled('date_from'),
-                fn($q) =>
-                $q->whereDate('date', '>=', $request->date_from)
+                fn ($q) => $q->whereDate('date', '>=', $request->date_from)
             )
             ->when(
                 $request->filled('date_upto'),
-                fn($q) =>
-                $q->whereDate('date', '<=', $request->date_upto)
+                fn ($q) => $q->whereDate('date', '<=', $request->date_upto)
             )
             ->when(
                 $request->filled('miti_from'),
-                fn($q) =>
-                $q->where('miti', '>=', $request->miti_from)
+                fn ($q) => $q->where('miti', '>=', $request->miti_from)
             )
             ->when(
                 $request->filled('miti_upto'),
-                fn($q) =>
-                $q->where('miti', '<=', $request->miti_upto)
+                fn ($q) => $q->where('miti', '<=', $request->miti_upto)
             )
             ->orderBy('date', 'DESC')
             ->paginate($request->limit ?? $limit);
+
         return PaymentResource::collection($payment);
     }
 
-    public function store($data, $user)
+    public function store($data)
     {
-        if (!$user) {
-            return false;
-        }
+        return DB::transaction(function () use ($data) {
+            $party = $this->posting->lockParty($data['type'], $data['party_id']);
+            $payment = $this->posting->savePayment($data, $party);
+            $this->ledger->append($payment);
 
-        try {
-            return DB::transaction(function () use ($data, $user) {
-
-                $payment = new Payment(collect($data)->only((new Payment())->getFillable())->toArray());
-
-                $payment->party()->associate($user);
-
-                $payment->save();
-
-                try {
-                    LedgerService::postPayment($payment);
-                } catch (\Exception $ex) {
-                    logger()->error('LedgerService postPayment failed: ' . $ex->getMessage());
-                }
-
-                return $payment;
-            });
-        } catch (\Exception $th) {
-            logger()->error('Payment store failed: ' . $th->getMessage());
-            return false;
-        }
+            return $payment;
+        }, 3);
     }
-
 
     public function find($id, $resource = false)
     {
         $payment = $this->payment->find($id);
-        if (!$payment) {
+        if (! $payment) {
             return null;
         }
+
         return $resource ? new PaymentResource($payment) : $payment;
     }
 
     public function update($id, $data)
     {
-        $payment = $this->find($id);
-        if (!$payment) {
-            return false;
-        }
-        $fillableData = collect($data)->only($payment->getFillable())->toArray();
-
-        $updated = $payment->update($fillableData);
-        try {
-            if ($updated) {
-                LedgerService::postPayment($payment);
+        return DB::transaction(function () use ($id, $data) {
+            $payment = $this->posting->lockPayment($id);
+            $oldType = $payment->party_type;
+            $oldId = $payment->party_id;
+            $oldDate = $payment->date?->toDateString();
+            $this->posting->lockParty($oldType, $oldId);
+            $party = $this->posting->lockParty($data['type'], $data['party_id']);
+            $this->posting->savePayment($data, $party, $payment);
+            $this->ledger->post($payment, 0);
+            $date = $payment->date?->toDateString();
+            if ($oldType !== $payment->party_type || $oldId != $payment->party_id) {
+                $this->ledger->rebuild($oldType, $oldId, $oldDate);
+            } else {
+                $date = min($oldDate, $date);
             }
-        } catch (\Exception $ex) {
-            logger()->error('LedgerService postPayment error: ' . $ex->getMessage());
-        }
-        return $updated;
+            $this->ledger->rebuild($payment->party_type, $payment->party_id, $date);
+
+            return true;
+        }, 3);
     }
 
     public function delete($id)
     {
-        try {
-            DB::transaction(function () use ($id) {
-
-                $payment = $this->find($id);
-
-                if (!$payment) {
-                    throw new \Exception('Payment not found');
-                }
-
-                LedgerService::deleteByReference(
-                    'payment',
-                    $payment->id
-                );
-
-                $payment->delete();
-            });
+        return DB::transaction(function () use ($id) {
+            $payment = $this->posting->lockPayment($id);
+            $this->posting->lockParty($payment->party_type, $payment->party_id);
+            $this->posting->remove($payment);
+            $this->ledger->rebuild($payment->party_type, $payment->party_id, $payment->date?->toDateString());
 
             return true;
-        } catch (\Exception $ex) {
-            return false;
-        }
+        }, 3);
     }
 }

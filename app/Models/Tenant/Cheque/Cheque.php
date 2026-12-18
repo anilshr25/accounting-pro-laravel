@@ -2,17 +2,19 @@
 
 namespace App\Models\Tenant\Cheque;
 
+use App\Models\Tenant\BankAccount\BankAccount;
+use App\Models\Tenant\Ledger\Ledger;
 use App\Services\Traits\Auditable;
-
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use App\Models\Tenant\BankAccount\BankAccount;
-use Illuminate\Database\Eloquent\Factories\HasFactory;
 
 class Cheque extends Model
 {
-    use HasFactory, SoftDeletes, Auditable;
+    use Auditable, HasFactory, SoftDeletes;
+
     protected $table = 'cheques';
+
     protected $fillable = [
         'bank_account_id',
         'party_type',
@@ -26,6 +28,7 @@ class Cheque extends Model
         'status',
         'bank_name',
     ];
+
     protected $casts = [
         'date' => 'datetime',
     ];
@@ -35,6 +38,11 @@ class Cheque extends Model
     protected function getStatusTextAttribute()
     {
         return $this->status ? ucfirst($this->status) : null;
+    }
+
+    public function ledgers()
+    {
+        return $this->morphMany(Ledger::class, 'reference');
     }
 
     public function party()

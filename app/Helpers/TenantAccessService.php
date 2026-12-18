@@ -15,28 +15,19 @@ class TenantAccessService
      */
     public function selectedTenantId(Request $request): ?string
     {
-        if (auth('sanctum')->check()) {
-
-            $user = $request->user();
-
-            if (! $user) {
-                return null;
-            }
-
-            $token = $user->currentAccessToken();
-
-            if (! $token) {
-                return null;
-            }
-
-            return $token->selected_tenant_id;
+        if ($request->is('api/mobile/*')) {
+            $selected = $request->user('sanctum')?->currentAccessToken()?->selected_tenant_id;
+        } elseif (auth('owner')->check() || auth('user')->check()) {
+            $selected = session('tenant_id');
+        } else {
+            return null;
         }
 
-        if (auth('owner')->check() || auth('user')->check()) {
-            return session('tenant_id');
+        if ($request->hasHeader('X-Selected-Business') && $request->header('X-Selected-Business') !== $selected) {
+            abort(409, 'Business changed. Refresh before continuing.');
         }
 
-        return null;
+        return $selected;
     }
 
     /**
@@ -45,12 +36,11 @@ class TenantAccessService
     public function ensureCallerCanAccessTenant(
         string $tenantId
     ): void {
-        $caller =
-            auth('sanctum')->user()
-            ?? auth('owner')->user()
-            ?? auth('user')->user();
+        $caller = request()->is('api/mobile/*')
+            ? auth('sanctum')->user()
+            : (auth('owner')->user() ?? auth('user')->user());
 
-        if (! $caller) {
+        if (! $caller || ! $caller->is_active) {
             throw ValidationException::withMessages([
                 'auth' => ['Authentication required.'],
             ]);
@@ -74,6 +64,7 @@ class TenantAccessService
                     'businesses.tenant_id',
                     $tenantId
                 )
+                ->whereNull('businesses.deleted_at')
                 ->where(
                     'businesses.status',
                     'active'
@@ -113,6 +104,7 @@ class TenantAccessService
                     'tenant_user.is_active',
                     true
                 )
+                ->whereNull('businesses.deleted_at')
                 ->where(
                     'businesses.status',
                     'active'

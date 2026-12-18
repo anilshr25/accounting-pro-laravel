@@ -3,8 +3,9 @@
 namespace App\Http\Middleware;
 
 use App\Models\OwnerUser\OwnerUser;
-use App\Models\User\User;
 use App\Models\Tenant\Tenant;
+use App\Models\User\User;
+use App\Tenancy\TenantContext;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -16,7 +17,7 @@ class InitializeTenantFromToken
     {
         $user = $request->user();
 
-        if (! $user) {
+        if (! $user || ! $user->is_active) {
             return response()->json([
                 'status' => 'UNAUTHORIZED',
                 'message' => 'Unauthenticated.',
@@ -41,6 +42,10 @@ class InitializeTenantFromToken
             ], 400);
         }
 
+        if ($request->hasHeader('X-Selected-Business') && $request->header('X-Selected-Business') !== (string) $tenantId) {
+            return response()->json(['message' => 'Business changed. Refresh before continuing.'], 409);
+        }
+
         if ($user instanceof OwnerUser) {
             $hasAccess = DB::connection('central')
                 ->table('business_owners')
@@ -58,6 +63,7 @@ class InitializeTenantFromToken
                     'businesses.tenant_id',
                     $tenantId
                 )
+                ->whereNull('businesses.deleted_at')
                 ->where(
                     'businesses.status',
                     'active'
@@ -80,11 +86,7 @@ class InitializeTenantFromToken
                 ], 404);
             }
 
-            tenancy()->initialize($tenant);
-
-            $request->attributes->set('tenant', $tenant);
-
-            return $next($request);
+            return TenantContext::handle($tenant, $request, $next);
         }
 
         if ($user instanceof User) {
@@ -115,6 +117,7 @@ class InitializeTenantFromToken
                     'tenant_user.is_active',
                     true
                 )
+                ->whereNull('businesses.deleted_at')
                 ->where(
                     'businesses.status',
                     'active'
@@ -137,11 +140,7 @@ class InitializeTenantFromToken
                 ], 404);
             }
 
-            tenancy()->initialize($tenant);
-
-            $request->attributes->set('tenant', $tenant);
-
-            return $next($request);
+            return TenantContext::handle($tenant, $request, $next);
         }
 
         return response()->json([

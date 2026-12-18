@@ -13,6 +13,7 @@ class SetSessionCookie
         $path = $request->path();
 
         $context = match (true) {
+            $request->is('ledger/pdf/*') => $request->query('context') === 'owner' ? 'owner' : 'user',
             $request->header('X-Session-Context') === 'admin',
             str_starts_with($path, 'api/admin/') => 'admin',
 
@@ -25,22 +26,7 @@ class SetSessionCookie
         };
 
         if ($context !== null) {
-            $cookie = match ($context) {
-                'admin' => env(
-                    'ADMIN_SESSION_COOKIE',
-                    'accounting_admin_session'
-                ),
-                'owner' => env(
-                    'OWNER_SESSION_COOKIE',
-                    'accounting_owner_session'
-                ),
-                'user' => env(
-                    'USER_SESSION_COOKIE',
-                    'accounting_user_session'
-                ),
-            };
-
-            config(['session.cookie' => $cookie]);
+            config(['session.cookie' => config("session.context_cookies.$context")]);
         }
 
         return $next($request);

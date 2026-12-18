@@ -9,8 +9,6 @@ Route::get('private-files/show', TenantFileController::class)
     ->middleware('signed')
     ->name('central.storage.show');
 
-Route::middleware(['web'])->group(function ($route): void {
-    Route::get('ledger/pdf/{party}/{party_type}', [LedgerController::class, 'downloadPdf'])
-        ->name('ledger.pdf')
-        ->middleware(['web', 'tenant', 'prevent_access_from_central_domains', 'user']);
-});
+Route::get('ledger/pdf/{party}/{party_type}', [LedgerController::class, 'downloadPdf'])
+    ->name('ledger.pdf')
+    ->middleware(['signed', 'central.auth', 'tenant.session', 'permission.type:ledger,view']);
