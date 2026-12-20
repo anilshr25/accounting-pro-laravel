@@ -24,8 +24,8 @@ class BusinessApplicationService
     {
         $id = $this->reserve(null, $data, [
             'status' => 'queued', 'reviewed_by' => $admin, 'reviewer_email' => $this->requests->reviewerEmail($admin), 'reviewed_at' => now(),
-            'tenant_id' => $data['tenant_id'] ?? (string) Str::uuid(),
-            'existing_tenant' => ! empty($data['tenant_id']),
+            'tenant_id' => (string) Str::uuid(),
+            'existing_tenant' => false,
             'requested_status' => $data['status'] ?? 'active',
         ]);
         try {

@@ -42,9 +42,11 @@ class BusinessRequest extends FormRequest
                 Rule::in(['active', 'inactive', 'pending']),
             ],
 
-            'tenant_id' => ['nullable', 'string', 'exists:tenants,id'],
-            'owner_user_ids' => ['nullable', 'array'],
-            'owner_user_ids.*' => ['integer', 'distinct', 'exists:owner_users,id'],
+            'tenant_id' => ['missing'],
+            'tenant' => [$businessId ? 'exclude' : 'missing'],
+            'domain' => ['missing'],
+            'existing_tenant' => ['missing'],
+            'tenancy_db_name' => ['missing'],
         ];
     }
 
@@ -55,7 +57,7 @@ class BusinessRequest extends FormRequest
             'email.email' => 'Please provide a valid email address.',
             'email.unique' => 'That email is already registered or reserved.',
             'slug.unique' => 'That business name is already registered or reserved.',
-            'tenant_id.exists' => 'The selected tenant does not exist.',
+            'tenant_id.missing' => 'Use accounting:link-legacy to link an existing tenant.',
         ];
     }
 }
