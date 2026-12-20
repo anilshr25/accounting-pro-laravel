@@ -20,6 +20,10 @@ class LoginVerification
 
     public function validCaptcha(string $token): bool
     {
+        if (! config('recaptcha.enabled')) {
+            return true;
+        }
+
         return (new ReCaptcha(config('recaptcha.secret_key')))
             ->setExpectedAction('login')
             ->verify($token)->isSuccess();

@@ -134,6 +134,10 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
         ->middleware('permission.type:customer,view');
     $route->get('customer/get/search', [CustomerController::class, 'search'])->name('tenant.customer.search')
         ->middleware('permission.type:customer,search');
+    $route->post('customer/export', [CustomerController::class, 'export'])
+        ->middleware('permission.type:customer,export');
+    $route->get('customer/export/download', [CustomerController::class, 'downloadExport'])->name('customer.export.download')
+        ->middleware('signed:relative');
     $route->post('customer', [CustomerController::class, 'store'])
         ->middleware('permission.type:customer,create');
     $route->get('customer/{id}', [CustomerController::class, 'show'])
@@ -227,6 +231,10 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
         ->middleware('permission.type:supplier,view');
     $route->get('supplier/get/search', [SupplierController::class, 'search'])->name('tenant.supplier.search')
         ->middleware('permission.type:supplier,search');
+    $route->post('supplier/export', [SupplierController::class, 'export'])
+        ->middleware('permission.type:supplier,export');
+    $route->get('supplier/export/download', [SupplierController::class, 'downloadExport'])->name('supplier.export.download')
+        ->middleware('signed:relative');
     $route->post('supplier', [SupplierController::class, 'store'])
         ->middleware('permission.type:supplier,create');
     $route->get('supplier/{id}', [SupplierController::class, 'show'])
@@ -235,10 +243,6 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
         ->middleware('permission.type:supplier,update');
     $route->delete('supplier/{id}', [SupplierController::class, 'destroy'])
         ->middleware('permission.type:supplier,delete');
-    $route->post('supplier/export', [SupplierController::class, 'exportPdf'])
-        ->middleware('permission.type:supplier,export');
-    $route->get('supplier/export/pdf', [SupplierController::class, 'downloadExportPdf'])->name('supplier.export.pdf')
-        ->middleware('permission.type:supplier,export');
 
     $route->get('purchase-return', [PurchaseReturnController::class, 'index'])
         ->middleware('permission.type:purchase-return,view');

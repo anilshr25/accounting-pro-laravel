@@ -24,6 +24,10 @@ class CheckPermission
         } else {
             $user = auth('owner')->user() ?? auth('user')->user();
             $tenantId = $request->session()->get('tenant_id');
+
+            if ($request->routeIs('ledger.pdf', 'customer.export.download', 'supplier.export.download') && $this->hasValidSignedRequest($request)) {
+                $tenantId = (string) $request->query('business');
+            }
         }
 
         if ($user instanceof OwnerUser && $user->is_active) {
@@ -62,5 +66,14 @@ class CheckPermission
         }
 
         return $next($request);
+    }
+
+    private function hasValidSignedRequest(Request $request): bool
+    {
+        if ($request->routeIs('customer.export.download', 'supplier.export.download')) {
+            return $request->hasValidRelativeSignature();
+        }
+
+        return $request->hasValidSignature();
     }
 }

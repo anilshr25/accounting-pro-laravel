@@ -20,7 +20,11 @@ class InitializeTenantFromSession
     ): Response {
         $tenantId = $request->session()->get('tenant_id');
 
-        if ($request->routeIs('ledger.pdf')) {
+        if ($request->routeIs('ledger.pdf', 'customer.export.download', 'supplier.export.download') && $this->hasValidSignedRequest($request)) {
+            $tenantId = (string) $request->query('business');
+        }
+
+        if ($request->routeIs('ledger.pdf', 'customer.export.download', 'supplier.export.download')) {
             $context = Auth::guard('owner')->check() ? 'owner' : 'user';
             abort_unless($request->query('context') === $context
                 && $request->query('actor') === (string) Auth::guard($context)->id()
@@ -139,5 +143,14 @@ class InitializeTenantFromSession
         }
 
         return TenantContext::handle($tenant, $request, $next);
+    }
+
+    private function hasValidSignedRequest(Request $request): bool
+    {
+        if ($request->routeIs('customer.export.download', 'supplier.export.download')) {
+            return $request->hasValidRelativeSignature();
+        }
+
+        return $request->hasValidSignature();
     }
 }

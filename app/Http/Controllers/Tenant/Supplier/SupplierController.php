@@ -2,11 +2,14 @@
 
 namespace App\Http\Controllers\Tenant\Supplier;
 
-use Illuminate\Http\Request;
+use App\Exports\Tenant\Supplier\SuppliersExport;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\Supplier\SupplierRequest;
 use App\Services\Tenant\Supplier\SupplierService;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\URL;
+use Maatwebsite\Excel\Facades\Excel;
 
 class SupplierController extends Controller
 {
@@ -30,79 +33,105 @@ class SupplierController extends Controller
     public function store(SupplierRequest $request)
     {
         $supplier = $this->supplier->store($request->validated());
-        if ($supplier)
+        if ($supplier) {
             return response(['status' => 'OK'], 200);
+        }
+
         return response(['status' => 'ERROR'], 500);
     }
 
     public function show(Request $request, $id)
     {
         $supplier = $this->supplier->find($id, true, $request->input('fiscal_year'));
+
         return response(['data' => $supplier], 200);
     }
 
     public function update(SupplierRequest $request, $id)
     {
         $supplier = $this->supplier->update($id, $request->validated());
-        if ($supplier)
+        if ($supplier) {
             return response(['status' => 'OK'], 200);
+        }
+
         return response(['status' => 'ERROR'], 500);
     }
 
     public function destroy($id)
     {
-        if ($this->supplier->delete($id))
+        if ($this->supplier->delete($id)) {
             return response(['status' => 'OK'], 200);
+        }
+
         return response(['status' => 'ERROR'], 500);
     }
 
-    public function exportPdf(Request $request)
+    public function export(Request $request)
     {
-        $request->validate([
-            'fiscal_year' => 'required|string',
-            'supplier_ids' => 'required|array|min:1',
-            'supplier_ids.*' => 'integer',
-        ]);
+        $format = strtolower((string) $request->input('format', 'xlsx'));
+        if (! in_array($format, ['xlsx', 'csv', 'pdf'], true)) {
+            return response()->json(['message' => 'Invalid format. Use xlsx, csv, or pdf.'], 422);
+        }
 
-        $url = route('supplier.export.pdf', [
-            'fiscal_year' => $request->fiscal_year,
-            'supplier_ids' => implode(',', $request->supplier_ids),
-        ]);
+        $parameters = $this->signedExportParameters($request);
 
         return response()->json([
-            'message' => 'Supplier PDF URL generated successfully',
-            'url' => $url,
-        ], 200);
+            'message' => 'Supplier export URL generated successfully',
+            'format' => $format,
+            'url' => $this->signedExportUrl(
+                'supplier.export.download',
+                $request,
+                array_merge($parameters, ['format' => $format])
+            ),
+        ]);
     }
 
-    public function downloadExportPdf(Request $request)
+    public function downloadExport(Request $request)
     {
-        $fiscalYear = $request->query('fiscal_year');
+        $format = strtolower((string) $request->query('format', 'xlsx'));
+        $suppliers = $this->supplier->exportCollection($request);
+        $baseName = 'suppliers_'.now()->format('Ymd_His');
 
-        $supplierIds = array_filter(
-            explode(',', $request->query('supplier_ids', ''))
-        );
+        if ($format === 'pdf') {
+            $pdf = Pdf::loadView('pdf.supplier-export', [
+                'suppliers' => $suppliers,
+                'fiscalYear' => $request->input('fiscal_year'),
+            ]);
 
-        if (!$fiscalYear || empty($supplierIds)) {
-            abort(422, 'fiscal_year and supplier_ids are required');
+            return $pdf->download($baseName.'.pdf');
         }
 
-        $data = $this->supplier->getExportData(
-            $fiscalYear,
-            $supplierIds
-        );
-
-        if (empty($data)) {
-            abort(404, 'No supplier data found');
+        if ($format === 'csv') {
+            return Excel::download(new SuppliersExport($suppliers), $baseName.'.csv', \Maatwebsite\Excel\Excel::CSV);
         }
 
-        $pdf = Pdf::loadView('pdf.supplier-export', [
-            'fiscalYear' => $fiscalYear,
-            'suppliers' => $data,
+        return Excel::download(new SuppliersExport($suppliers), $baseName.'.xlsx');
+    }
+
+    private function signedExportParameters(Request $request): array
+    {
+        $context = auth('owner')->check() ? 'owner' : 'user';
+        $parameters = $request->only(['search', 'address', 'pan', 'fiscal_year', 'supplier_ids']);
+
+        if (array_key_exists('supplier_ids', $parameters)) {
+            $ids = $parameters['supplier_ids'];
+            if (is_string($ids)) {
+                $ids = explode(',', $ids);
+            }
+            $parameters['supplier_ids'] = is_array($ids)
+                ? array_values(array_filter(array_map('intval', $ids), fn ($id) => $id > 0))
+                : [];
+        }
+
+        return array_merge($parameters, [
+            'context' => $context,
+            'actor' => auth($context)->id(),
+            'business' => $request->session()->get('tenant_id'),
         ]);
+    }
 
-        $fileName = 'supplier_export_' . now()->format('Ymd_His') . '.pdf';
-
-        return $pdf->stream($fileName);
+    private function signedExportUrl(string $name, Request $request, array $parameters): string
+    {
+        return $request->getSchemeAndHttpHost().URL::temporarySignedRoute($name, now()->addMinutes(10), $parameters, false);
     }
 }

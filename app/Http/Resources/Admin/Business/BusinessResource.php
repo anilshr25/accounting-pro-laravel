@@ -31,7 +31,7 @@ class BusinessResource extends JsonResource
                 return $this->owners->map(function ($owner) {
                     return [
                         'id' => $owner->id,
-                        'name' => trim(($owner->first_name ?? '') . ' ' . ($owner->last_name ?? '')),
+                        'name' => trim(($owner->first_name ?? '').' '.($owner->last_name ?? '')),
                         'email' => $owner->email,
                         'is_primary' => (bool) ($owner->pivot->is_primary ?? false),
                     ];
