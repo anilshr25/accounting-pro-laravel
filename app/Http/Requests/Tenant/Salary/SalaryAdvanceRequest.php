@@ -17,6 +17,7 @@ class SalaryAdvanceRequest extends FormRequest
             'employee_id' => 'required|exists:employees,id',
             'amount' => 'required|numeric|gt:0',
             'advance_date' => 'nullable|date',
+            'advance_miti' => 'nullable|string|max:255',
             'payment_method' => 'nullable|string|max:255',
             'reference' => 'nullable|string|max:255',
             'remarks' => 'nullable|string',

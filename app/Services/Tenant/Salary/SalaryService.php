@@ -2,21 +2,21 @@
 
 namespace App\Services\Tenant\Salary;
 
-use App\Models\Tenant\Salary\Salary;
 use App\Http\Resources\Tenant\Salary\SalaryResource;
-use App\Models\Tenant\Salary\SalaryPayment;
+use App\Models\Tenant\Salary\Salary;
 use App\Models\Tenant\Salary\SalaryAdvance;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
-
 class SalaryService
 {
     protected $salary;
+
     public function __construct(Salary $salary)
     {
         $this->salary = $salary;
     }
+
     public function paginate($request, $limit = 25)
     {
         $salary = $this->salary
@@ -25,6 +25,9 @@ class SalaryService
             })
             ->when($request->filled('month'), function ($query) use ($request) {
                 $query->where('month', $request->month);
+            })
+            ->when($request->filled('payment_miti'), function ($query) use ($request) {
+                $query->where('payment_miti', 'like', "%{$request->payment_miti}%");
             })
             ->when($request->filled('status'), function ($query) use ($request) {
                 $query->where('status', $request->status);
@@ -47,9 +50,13 @@ class SalaryService
             ->when($request->filled('month'), function ($query) use ($request) {
                 $query->where('month', 'like', "%{$request->month}%");
             })
+            ->when($request->filled('payment_miti'), function ($query) use ($request) {
+                $query->where('payment_miti', 'like', "%{$request->payment_miti}%");
+            })
             ->orderBy('id', 'DESC')
             ->limit($limit)
             ->get();
+
         return SalaryResource::collection($salary);
     }
 
@@ -75,9 +82,10 @@ class SalaryService
             ->with(['employee', 'payments'])
             ->find($id);
 
-        if (!$salary) {
+        if (! $salary) {
             return null;
         }
+
         return $resource ? new SalaryResource($salary) : $salary;
     }
 
@@ -85,9 +93,10 @@ class SalaryService
     {
         try {
             $salary = $this->find($id);
-            if (!$salary) {
+            if (! $salary) {
                 return false;
             }
+
             return DB::transaction(function () use ($salary, $data) {
 
                 $salary->update($data);
@@ -103,9 +112,10 @@ class SalaryService
     {
         try {
             $salary = $this->find($id);
-            if (!$salary) {
+            if (! $salary) {
                 return false;
             }
+
             return $salary->delete();
         } catch (\Exception $ex) {
             return false;
@@ -141,7 +151,7 @@ class SalaryService
             if ($amount <= 0 || $amount > $remaining) {
                 throw ValidationException::withMessages([
                     'amount' => [
-                        'Payment amount exceeds remaining salary.'
+                        'Payment amount exceeds remaining salary.',
                     ],
                 ]);
             }
@@ -234,7 +244,6 @@ class SalaryService
         return $salary;
     }
 
-
     public function recordAdvance(array $data)
     {
         return DB::transaction(function () use ($data) {
@@ -244,6 +253,7 @@ class SalaryService
                 'amount' => $data['amount'],
                 'adjusted_amount' => 0,
                 'advance_date' => $data['advance_date'] ?? now()->toDateString(),
+                'advance_miti' => $data['advance_miti'] ?? null,
                 'payment_method' => $data['payment_method'] ?? null,
                 'reference' => $data['reference'] ?? null,
                 'status' => 'pending',
@@ -251,7 +261,6 @@ class SalaryService
             ]);
         });
     }
-
 
     public function adjustAdvance($advanceId, $salaryId, $amount)
     {
@@ -315,7 +324,6 @@ class SalaryService
         });
     }
 
-
     public function employeeAdvance($employeeId)
     {
         return SalaryAdvance::where('employee_id', $employeeId)
@@ -324,14 +332,13 @@ class SalaryService
             ->get();
     }
 
-
     public function salarySummary($month)
     {
         $salaries = Salary::where('month', $month);
 
         return [
             'total_salary' => (clone $salaries)->get()->sum(
-                fn($salary) => $this->calculateSalary($salary)
+                fn ($salary) => $this->calculateSalary($salary)
             ),
 
             'total_paid' => (clone $salaries)
@@ -342,7 +349,7 @@ class SalaryService
             'total_due' => (clone $salaries)
                 ->withSum('payments', 'amount')
                 ->get()
-                ->sum(fn($salary) => max(
+                ->sum(fn ($salary) => max(
                     0,
                     $this->calculateSalary($salary)
                         - (float) $salary->payments_sum_amount

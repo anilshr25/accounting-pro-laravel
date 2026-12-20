@@ -20,11 +20,12 @@ class PayrollService
             'employees' => $payroll->map(function ($salary) {
                 return [
                     'employee_id' => $salary->employee->id,
-                    'employee_name' => $salary->employee->first_name . ' ' . $salary->employee->last_name,
+                    'employee_name' => $salary->employee->first_name.' '.$salary->employee->last_name,
                     'designation' => $salary->employee->designation,
                     'salary_month' => $salary->month,
                     'payment_method' => $salary->payment_method,
                     'payment_date' => $salary->payment_date,
+                    'payment_miti' => $salary->payment_miti,
                     'amount' => $salary->amount,
                     'status' => $salary->status,
                 ];

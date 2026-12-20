@@ -20,6 +20,7 @@ class SalaryResource extends JsonResource
             'paid_amount' => $this->paid_amount,
             'remaining_amount' => $this->remaining_amount,
             'payment_date' => $this->payment_date,
+            'payment_miti' => $this->payment_miti,
             'payment_method' => $this->payment_method,
             'status' => $this->status,
             'payments' => $this->whenLoaded('payments'),

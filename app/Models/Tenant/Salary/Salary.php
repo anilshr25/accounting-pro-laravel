@@ -2,26 +2,28 @@
 
 namespace App\Models\Tenant\Salary;
 
+use App\Models\Tenant\Employee\Employee;
 use App\Services\Traits\Auditable;
-
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use App\Models\Tenant\Employee\Employee;
 
 class Salary extends Model
 {
-    use HasFactory, SoftDeletes, Auditable;
+    use Auditable, HasFactory, SoftDeletes;
+
     protected $table = 'salaries';
+
     protected $fillable = [
         'employee_id',
         'month',
         'payment_date',
+        'payment_miti',
         'payment_method',
         'amount',
         'bonus_amount',
         'deduction_amount',
-        'status'
+        'status',
     ];
 
     protected $casts = [
@@ -35,6 +37,7 @@ class Salary extends Model
     {
         return $this->belongsTo(Employee::class, 'employee_id');
     }
+
     public function payments()
     {
         return $this->hasMany(SalaryPayment::class);
