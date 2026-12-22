@@ -71,7 +71,7 @@ class EmployeeService
             }
             return $this->employee->create($data);
         } catch (\Exception $ex) {
-            return false;
+            return dd($ex->getMessage());
         }
     }
 

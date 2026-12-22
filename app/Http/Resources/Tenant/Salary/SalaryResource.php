@@ -22,7 +22,7 @@ class SalaryResource extends JsonResource
             'net_salary' => $this->net_salary,
             'paid_amount' => $this->paid_amount,
             'remaining_amount' => $this->remaining_amount,
-            'payment_date' => $this->payment_date,
+            'payment_date' => $this->payment_date?->format('Y-m-d'),
             'payment_miti' => $this->payment_miti,
             'payment_method' => $this->payment_method,
             'status' => $this->status,

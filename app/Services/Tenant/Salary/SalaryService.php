@@ -2,6 +2,7 @@
 
 namespace App\Services\Tenant\Salary;
 
+use App\Http\Resources\Tenant\Salary\SalaryAdvanceResource;
 use App\Http\Resources\Tenant\Salary\SalaryResource;
 use App\Models\Tenant\Salary\Salary;
 use App\Models\Tenant\Salary\SalaryAdvance;
@@ -332,6 +333,31 @@ class SalaryService
             ->whereIn('status', ['pending', 'partial'])
             ->latest()
             ->get();
+    }
+
+    public function paginateAdvances($request, $limit = 25)
+    {
+        $advances = SalaryAdvance::with('employee')
+            ->when($request->filled('employee_id'), function ($query) use ($request) {
+                $query->where('employee_id', $request->employee_id);
+            })
+            ->when($request->filled('status'), function ($query) use ($request) {
+                $query->where('status', $request->status);
+            })
+            ->when($request->filled('advance_miti'), function ($query) use ($request) {
+                $query->where('advance_miti', 'like', "%{$request->advance_miti}%");
+            })
+            ->when($request->filled('date_from'), function ($query) use ($request) {
+                $query->whereDate('advance_date', '>=', $request->date_from);
+            })
+            ->when($request->filled('date_upto'), function ($query) use ($request) {
+                $query->whereDate('advance_date', '<=', $request->date_upto);
+            })
+            ->latest('advance_date')
+            ->latest('id')
+            ->paginate($request->limit ?? $limit);
+
+        return SalaryAdvanceResource::collection($advances);
     }
 
     public function salarySummary($month)

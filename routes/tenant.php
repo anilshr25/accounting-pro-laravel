@@ -34,6 +34,7 @@ use App\Http\Controllers\Tenant\Procurement\Item\ProcurementItemController;
 use App\Http\Controllers\Tenant\Procurement\ProcurementController;
 use App\Http\Controllers\Tenant\Product\ProductCategoryController;
 use App\Http\Controllers\Tenant\Product\ProductController;
+use App\Http\Controllers\Tenant\Product\ProductImportController;
 use App\Http\Controllers\Tenant\Product\ProductTypeController;
 use App\Http\Controllers\Tenant\Product\ProductUnitController;
 use App\Http\Controllers\Tenant\Purchase\Order\Import\PurchaseOrderImportController;
@@ -294,6 +295,8 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
         ->middleware('permission.type:product,view');
     $route->post('product', [ProductController::class, 'store'])
         ->middleware('permission.type:product,create');
+    $route->post('product/import', [ProductImportController::class, 'import'])
+        ->middleware('permission.type:product,create');
     $route->get('product/{id}', [ProductController::class, 'show'])
         ->middleware('permission.type:product,view');
     $route->put('product/{id}', [ProductController::class, 'update'])
@@ -419,6 +422,8 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
         ->middleware('permission.type:salary,view');
     $route->post('salary', [SalaryController::class, 'store'])
         ->middleware('permission.type:salary,create');
+    $route->get('salary/advances', [SalaryController::class, 'advances'])
+        ->middleware('permission.type:salary-advance,view');
     $route->post('salary/generate-due-payments', [SalaryController::class, 'generateDuePayments'])
         ->middleware('permission.type:salary,update');
     $route->get('salary/{id}', [SalaryController::class, 'show'])
