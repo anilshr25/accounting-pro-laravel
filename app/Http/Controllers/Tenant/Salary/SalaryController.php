@@ -7,6 +7,7 @@ use App\Http\Requests\Tenant\Salary\SalaryAdvanceAdjustmentRequest;
 use App\Http\Requests\Tenant\Salary\SalaryAdvanceRequest;
 use App\Http\Requests\Tenant\Salary\SalaryPaymentRequest;
 use App\Http\Requests\Tenant\Salary\SalaryRequest;
+use App\Http\Resources\Tenant\Salary\SalaryAdvanceResource;
 use App\Services\Tenant\Salary\SalaryService;
 use Illuminate\Http\Request;
 
@@ -108,6 +109,17 @@ class SalaryController extends Controller
             'message' => 'Advance salary recorded successfully.',
             'data' => $advance,
         ], 201);
+    }
+
+    public function updateAdvance(SalaryAdvanceRequest $request, $id)
+    {
+        $advance = $this->salary->updateAdvance($id, $request->validated());
+
+        return response([
+            'status' => 'OK',
+            'message' => 'Advance salary updated successfully.',
+            'data' => new SalaryAdvanceResource($advance->load('employee')),
+        ], 200);
     }
 
     public function adjustAdvance(

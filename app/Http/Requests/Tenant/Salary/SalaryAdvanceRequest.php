@@ -13,14 +13,22 @@ class SalaryAdvanceRequest extends FormRequest
 
     public function rules(): array
     {
+        $isUpdate = in_array(strtolower($this->getMethod()), ['put', 'patch'], true);
+
         return [
-            'employee_id' => 'required|exists:employees,id',
-            'amount' => 'required|numeric|gt:0',
-            'advance_date' => 'nullable|date',
-            'advance_miti' => 'nullable|string|max:255',
-            'payment_method' => 'nullable|string|max:255',
-            'reference' => 'nullable|string|max:255',
-            'remarks' => 'nullable|string',
+            'employee_id' => $isUpdate
+                ? 'sometimes|exists:employees,id'
+                : 'required|exists:employees,id',
+            'amount' => $isUpdate
+                ? 'sometimes|numeric|gt:0'
+                : 'required|numeric|gt:0',
+            'advance_date' => $isUpdate
+                ? 'sometimes|date'
+                : 'nullable|date',
+            'advance_miti' => 'sometimes|nullable|string|max:255',
+            'payment_method' => 'sometimes|nullable|string|max:255',
+            'reference' => 'sometimes|nullable|string|max:255',
+            'remarks' => 'sometimes|nullable|string',
         ];
     }
 }

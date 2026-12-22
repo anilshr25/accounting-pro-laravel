@@ -265,6 +265,42 @@ class SalaryService
         });
     }
 
+    public function updateAdvance($id, array $data)
+    {
+        return DB::transaction(function () use ($id, $data) {
+
+            $advance = SalaryAdvance::whereKey($id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if (array_key_exists('amount', $data)) {
+                $amount = (float) $data['amount'];
+                $adjustedAmount = (float) $advance->adjusted_amount;
+
+                if ($amount < $adjustedAmount) {
+                    throw ValidationException::withMessages([
+                        'amount' => [
+                            'Amount cannot be less than the already adjusted amount.',
+                        ],
+                    ]);
+                }
+            }
+
+            $advance->update($data);
+
+            $adjustedAmount = (float) $advance->adjusted_amount;
+            $amount = (float) $advance->amount;
+
+            $advance->status = $adjustedAmount >= $amount
+                ? 'adjusted'
+                : ($adjustedAmount > 0 ? 'partial' : 'pending');
+
+            $advance->save();
+
+            return $advance->fresh();
+        });
+    }
+
     public function adjustAdvance($advanceId, $salaryId, $amount)
     {
         return DB::transaction(function () use ($advanceId, $salaryId, $amount) {

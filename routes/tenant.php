@@ -435,6 +435,8 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
 
     $route->post('salary/advance', [SalaryController::class, 'advance'])
         ->middleware('permission.type:salary-advance,create');
+    $route->put('salary/advance/{id}', [SalaryController::class, 'updateAdvance'])
+        ->middleware('permission.type:salary-advance,update');
 
     $route->post('salary/{id}/payment', [SalaryController::class, 'payment'])
         ->middleware('permission.type:salary-payment,create');
