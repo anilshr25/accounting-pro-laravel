@@ -6,18 +6,21 @@ use App\Exports\Tenant\Customer\CustomersExport;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\Customer\CustomerRequest;
 use App\Services\Tenant\Customer\CustomerService;
+use App\Services\Tenant\Export\ExportLinkService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\URL;
 use Maatwebsite\Excel\Facades\Excel;
 
 class CustomerController extends Controller
 {
     protected $customer;
 
-    public function __construct(CustomerService $customer)
+    protected ExportLinkService $exportLinks;
+
+    public function __construct(CustomerService $customer, ExportLinkService $exportLinks)
     {
         $this->customer = $customer;
+        $this->exportLinks = $exportLinks;
     }
 
     public function index(Request $request)
@@ -78,16 +81,20 @@ class CustomerController extends Controller
         return response()->json([
             'message' => 'Customer export URL generated successfully',
             'format' => $format,
-            'url' => $this->signedExportUrl(
-                'customer.export.download',
+            'url' => $this->exportLinks->build(
                 $request,
-                array_merge($parameters, ['format' => $format])
+                'customer.export.download',
+                'customer',
+                $parameters,
+                $format
             ),
         ]);
     }
 
     public function downloadExport(Request $request)
     {
+        $request->merge($this->exportLinks->parameters($request, 'customer'));
+
         $format = strtolower((string) $request->query('format', 'xlsx'));
         $customers = $this->customer->exportCollection($request);
         $baseName = 'customers_'.now()->format('Ymd_His');
@@ -127,10 +134,5 @@ class CustomerController extends Controller
             'actor' => auth($context)->id(),
             'business' => $request->session()->get('tenant_id'),
         ]);
-    }
-
-    private function signedExportUrl(string $name, Request $request, array $parameters): string
-    {
-        return $request->getSchemeAndHttpHost().URL::temporarySignedRoute($name, now()->addMinutes(10), $parameters, false);
     }
 }

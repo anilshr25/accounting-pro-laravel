@@ -11,7 +11,10 @@ class SalaryResource extends JsonResource
         return [
             'id' => $this->id,
             'employee_id' => $this->employee_id,
-            'employee' => $this->whenLoaded('employee'),
+            'employee_name' => $this->whenLoaded(
+                'employee',
+                fn () => trim(($this->employee?->first_name ?? '').' '.($this->employee?->last_name ?? ''))
+            ),
             'month' => $this->month,
             'amount' => (float) $this->amount,
             'bonus_amount' => (float) $this->bonus_amount,

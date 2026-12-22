@@ -2,21 +2,23 @@
 
 namespace App\Models\User;
 
-use Laravel\Sanctum\HasApiTokens;
+use App\Models\Tenant\Tenant;
+use App\Models\TenantUser\TenantUser;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
-use App\Models\Tenant\Tenant;
-use Illuminate\Database\Eloquent\Relations\BelongsToMany;
-use App\Models\TenantUser\TenantUser;
+use Laravel\Sanctum\HasApiTokens;
 
 class User extends Authenticatable
 {
-    use Notifiable, HasApiTokens;
+    use HasApiTokens, Notifiable;
 
     protected $connection = 'central';
+
     protected $fillable = [
         'name',
         'email',
+        'last_tenant_id',
         'password',
         'is_active',
     ];

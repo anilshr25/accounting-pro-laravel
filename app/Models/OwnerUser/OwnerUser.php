@@ -10,12 +10,12 @@ use App\Services\Traits\UploadPathTrait;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use Laravel\Sanctum\HasApiTokens;
 use Illuminate\Foundation\Auth\User as Authenticatable;
+use Laravel\Sanctum\HasApiTokens;
 
 class OwnerUser extends Authenticatable
 {
-    use HasFactory, SoftDeletes, UploadPathTrait, HasApiTokens;
+    use HasApiTokens, HasFactory, SoftDeletes, UploadPathTrait;
 
     protected $uploadPath = 'owner-user';
 
@@ -25,6 +25,7 @@ class OwnerUser extends Authenticatable
         'first_name',
         'last_name',
         'email',
+        'last_tenant_id',
         'password',
         'phone',
         'image',
@@ -63,6 +64,7 @@ class OwnerUser extends Authenticatable
     {
         return $this->belongsTo(AdminUser::class, 'approved_by');
     }
+
     public function getImagePathAttribute()
     {
         $imagePath = null;

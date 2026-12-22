@@ -20,6 +20,7 @@ class SalaryService
     public function paginate($request, $limit = 25)
     {
         $salary = $this->salary
+            ->with('employee')
             ->when($request->filled('employee_id'), function ($query) use ($request) {
                 $query->where('employee_id', $request->employee_id);
             })
@@ -44,6 +45,7 @@ class SalaryService
     public function search($request, $limit = 10)
     {
         $salary = $this->salary
+            ->with('employee')
             ->when($request->filled('employee_id'), function ($query) use ($request) {
                 $query->where('employee_id', $request->employee_id);
             })

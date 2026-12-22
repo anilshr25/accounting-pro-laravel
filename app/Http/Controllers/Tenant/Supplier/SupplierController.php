@@ -5,19 +5,22 @@ namespace App\Http\Controllers\Tenant\Supplier;
 use App\Exports\Tenant\Supplier\SuppliersExport;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Tenant\Supplier\SupplierRequest;
+use App\Services\Tenant\Export\ExportLinkService;
 use App\Services\Tenant\Supplier\SupplierService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\URL;
 use Maatwebsite\Excel\Facades\Excel;
 
 class SupplierController extends Controller
 {
     protected $supplier;
 
-    public function __construct(SupplierService $supplier)
+    protected ExportLinkService $exportLinks;
+
+    public function __construct(SupplierService $supplier, ExportLinkService $exportLinks)
     {
         $this->supplier = $supplier;
+        $this->exportLinks = $exportLinks;
     }
 
     public function index(Request $request)
@@ -78,16 +81,20 @@ class SupplierController extends Controller
         return response()->json([
             'message' => 'Supplier export URL generated successfully',
             'format' => $format,
-            'url' => $this->signedExportUrl(
-                'supplier.export.download',
+            'url' => $this->exportLinks->build(
                 $request,
-                array_merge($parameters, ['format' => $format])
+                'supplier.export.download',
+                'supplier',
+                $parameters,
+                $format
             ),
         ]);
     }
 
     public function downloadExport(Request $request)
     {
+        $request->merge($this->exportLinks->parameters($request, 'supplier'));
+
         $format = strtolower((string) $request->query('format', 'xlsx'));
         $suppliers = $this->supplier->exportCollection($request);
         $baseName = 'suppliers_'.now()->format('Ymd_His');
@@ -128,10 +135,5 @@ class SupplierController extends Controller
             'actor' => auth($context)->id(),
             'business' => $request->session()->get('tenant_id'),
         ]);
-    }
-
-    private function signedExportUrl(string $name, Request $request, array $parameters): string
-    {
-        return $request->getSchemeAndHttpHost().URL::temporarySignedRoute($name, now()->addMinutes(10), $parameters, false);
     }
 }
