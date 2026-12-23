@@ -9,10 +9,8 @@ class SalaryPayment extends Model
     protected $fillable = [
         'salary_id',
         'amount',
-        'payment_type',
         'payment_date',
-        'payment_method',
-        'reference',
+        'payment_miti',
         'remarks',
     ];
 

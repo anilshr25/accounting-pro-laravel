@@ -65,6 +65,16 @@ class ProductService
             ->when($request->filled('product_category_id'), function ($query) use ($request) {
                 $query->where('product_category_id', $request->product_category_id);
             })
+            ->when($request->filled('stock_status'), function ($query) use ($request) {
+                $status = $request->stock_status;
+                if (in_array($status, ['in_stock', 'in'], true)) {
+                    $query->where('quantity', '>', 0);
+                } elseif (in_array($status, ['out_of_stock', 'out'], true)) {
+                    $query->where(function ($q) {
+                        $q->where('quantity', '<=', 0)->orWhereNull('quantity');
+                    });
+                }
+            })
             ->orderBy('created_at', 'ASC')
             ->paginate($request->limit ?? $limit);
 

@@ -19,6 +19,7 @@ class SalaryAdvanceRequest extends FormRequest
             'employee_id' => $isUpdate
                 ? 'sometimes|exists:employees,id'
                 : 'required|exists:employees,id',
+            'month' => 'sometimes|nullable|date_format:Y-m',
             'amount' => $isUpdate
                 ? 'sometimes|numeric|gt:0'
                 : 'required|numeric|gt:0',

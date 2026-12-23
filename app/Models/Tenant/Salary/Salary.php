@@ -55,7 +55,30 @@ class Salary extends Model
 
     public function getPaidAmountAttribute()
     {
-        return (float) $this->payments()->sum('amount');
+        if ($this->status === 'paid') {
+            return $this->net_salary;
+        }
+
+        $paid = (float) $this->payments()->sum('amount');
+
+        $unlinkedAdvances = SalaryAdvance::query()
+            ->where('employee_id', $this->employee_id)
+            ->sum('adjusted_amount')
+            - SalaryPayment::query()
+                ->whereIn('salary_id', Salary::query()->where('employee_id', $this->employee_id)->pluck('id'))
+                ->sum('amount');
+
+        $latestSalaryId = Salary::query()
+            ->where('employee_id', $this->employee_id)
+            ->orderByDesc('month')
+            ->orderByDesc('id')
+            ->value('id');
+
+        if ($unlinkedAdvances > 0 && $latestSalaryId === $this->id) {
+            $paid += (float) $unlinkedAdvances;
+        }
+
+        return min($this->net_salary, $paid);
     }
 
     public function getRemainingAmountAttribute()

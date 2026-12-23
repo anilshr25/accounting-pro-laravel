@@ -15,9 +15,8 @@ class SalaryAdvanceResource extends JsonResource
                 'employee',
                 fn () => trim(($this->employee?->first_name ?? '').' '.($this->employee?->last_name ?? ''))
             ),
+            'month' => $this->month,
             'amount' => (float) $this->amount,
-            'adjusted_amount' => (float) $this->adjusted_amount,
-            'remaining_amount' => (float) $this->remaining_amount,
             'advance_date' => $this->advance_date?->format('Y-m-d'),
             'advance_miti' => $this->advance_miti,
             'payment_method' => $this->payment_method,

@@ -26,7 +26,7 @@ class SalaryResource extends JsonResource
             'payment_miti' => $this->payment_miti,
             'payment_method' => $this->payment_method,
             'status' => $this->status,
-            'payments' => $this->whenLoaded('payments'),
+            'payments' => SalaryPaymentResource::collection($this->whenLoaded('payments')),
         ];
     }
 }

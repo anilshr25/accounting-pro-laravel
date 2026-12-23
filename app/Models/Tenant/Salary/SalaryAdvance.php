@@ -14,6 +14,7 @@ class SalaryAdvance extends Model
 
     protected $fillable = [
         'employee_id',
+        'month',
         'amount',
         'adjusted_amount',
         'advance_date',

@@ -424,8 +424,6 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
         ->middleware('permission.type:salary,create');
     $route->get('salary/advances', [SalaryController::class, 'advances'])
         ->middleware('permission.type:salary-advance,view');
-    $route->post('salary/generate-due-payments', [SalaryController::class, 'generateDuePayments'])
-        ->middleware('permission.type:salary,update');
     $route->get('salary/{id}', [SalaryController::class, 'show'])
         ->middleware('permission.type:salary,view');
     $route->put('salary/{id}', [SalaryController::class, 'update'])
@@ -435,20 +433,16 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
 
     $route->post('salary/advance', [SalaryController::class, 'advance'])
         ->middleware('permission.type:salary-advance,create');
+    $route->get('salary/advance/{id}', [SalaryController::class, 'showAdvance'])
+        ->middleware('permission.type:salary-advance,view');
     $route->put('salary/advance/{id}', [SalaryController::class, 'updateAdvance'])
         ->middleware('permission.type:salary-advance,update');
 
     $route->post('salary/{id}/payment', [SalaryController::class, 'payment'])
         ->middleware('permission.type:salary-payment,create');
 
-    $route->get('salary/employee/{employeeId}/advances', [SalaryController::class, 'employeeAdvance'])
-        ->middleware('permission.type:salary-advance,view');
-
     $route->post('salary/adjust-advance', [SalaryController::class, 'adjustAdvance'])
         ->middleware('permission.type:salary-advance,adjust');
-
-    $route->get('salary/summary/monthly', [SalaryController::class, 'summary'])
-        ->middleware('permission.type:salary,view');
 
     $route->get('scheme', [SchemeController::class, 'index'])
         ->middleware('permission.type:scheme,view');
