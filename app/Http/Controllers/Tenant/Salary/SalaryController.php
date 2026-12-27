@@ -26,6 +26,11 @@ class SalaryController extends Controller
         return $this->salary->paginate($request, 25);
     }
 
+    public function employeeSalaries(Request $request, $employeeId)
+    {
+        return $this->salary->employeeSalaries($request, $employeeId, 25);
+    }
+
     public function search(Request $request)
     {
         return $this->salary->search($request, 10);
@@ -41,9 +46,9 @@ class SalaryController extends Controller
         return response(['status' => 'ERROR'], 500);
     }
 
-    public function show($id)
+    public function show(Request $request, $id)
     {
-        $salary = $this->salary->find($id, true);
+        $salary = $this->salary->find($id, true, $request);
 
         if (! $salary) {
             return response([

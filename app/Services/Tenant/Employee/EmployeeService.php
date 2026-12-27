@@ -2,17 +2,20 @@
 
 namespace App\Services\Tenant\Employee;
 
-use App\Models\Tenant\Employee\Employee;
 use App\Http\Resources\Tenant\Employee\EmployeeResource;
-use Illuminate\Support\Facades\Storage;
+use App\Models\Tenant\Customer\Customer;
+use App\Models\Tenant\Employee\Employee;
+use Illuminate\Support\Facades\DB;
 
 class EmployeeService
 {
     protected $employee;
+
     public function __construct(Employee $employee)
     {
         $this->employee = $employee;
     }
+
     public function paginate($request, $limit = 25)
     {
         $employee = $this->employee
@@ -48,39 +51,73 @@ class EmployeeService
                 $query->where('joining_date', '<=', $request->date_upto);
             })
             ->paginate($request->limit ?? $limit);
+
         return EmployeeResource::collection($employee);
     }
 
     public function store($data)
     {
         try {
+            $wantsCustomer = filter_var(
+                $data['is_customer'] ?? $data['create_customer'] ?? false,
+                FILTER_VALIDATE_BOOLEAN
+            );
+            unset($data['is_customer'], $data['create_customer']);
+
             if (isset($data['image'])) {
                 $file = $data['image'];
 
-                $filename = time() . '_' . $file->getClientOriginalName();
+                $filename = time().'_'.$file->getClientOriginalName();
 
                 $destinationPath = public_path('uploads/employee/');
 
-                if (!file_exists($destinationPath)) {
+                if (! file_exists($destinationPath)) {
                     mkdir($destinationPath, 0777, true);
                 }
 
                 $file->move($destinationPath, $filename);
 
-                $data['image'] = 'uploads/employee/' . $filename;
+                $data['image'] = 'uploads/employee/'.$filename;
             }
-            return $this->employee->create($data);
+
+            return DB::transaction(function () use ($data, $wantsCustomer) {
+                $employee = $this->employee->create($data);
+
+                if ($wantsCustomer) {
+                    $name = trim(($data['first_name'] ?? '').' '.($data['last_name'] ?? ''));
+
+                    $customer = Customer::create([
+                        'name' => $name !== '' ? $name : 'Employee '.$employee->id,
+                        'email' => $data['email'] ?? null,
+                        'phone' => $data['phone'] ?? '',
+                        'address' => $data['address'] ?? null,
+                    ]);
+
+                    $employee->update(['customer_id' => $customer->id]);
+                }
+
+                return $employee->fresh();
+            });
         } catch (\Exception $ex) {
-            return dd($ex->getMessage());
+            return false;
         }
     }
 
     public function find($id, $resource = false)
     {
-        $employee = $this->employee->find($id);
-        if (!$employee) {
+        $employee = $this->employee
+            ->with([
+                'kye.addresses',
+                'kye.educations',
+                'kye.experiences',
+                'kye.emergencyContacts',
+                'kye.services',
+            ])
+            ->find($id);
+        if (! $employee) {
             return null;
         }
+
         return $resource ? new EmployeeResource($employee) : $employee;
     }
 
@@ -89,11 +126,11 @@ class EmployeeService
         try {
             $employee = $this->employee->find($id);
 
-            if (!$employee) {
+            if (! $employee) {
                 return false;
             }
 
-            $data = array_filter($data, fn($v) => $v !== null);
+            $data = array_filter($data, fn ($v) => $v !== null);
 
             if (request()->hasFile('image')) {
 
@@ -102,17 +139,17 @@ class EmployeeService
                 }
 
                 $file = request()->file('image');
-                $filename = time() . '_' . $file->getClientOriginalName();
+                $filename = time().'_'.$file->getClientOriginalName();
 
                 $destinationPath = public_path('uploads/employee/');
 
-                if (!file_exists($destinationPath)) {
+                if (! file_exists($destinationPath)) {
                     mkdir($destinationPath, 0777, true);
                 }
 
                 $file->move($destinationPath, $filename);
 
-                $data['image'] = 'uploads/employee/' . $filename;
+                $data['image'] = 'uploads/employee/'.$filename;
             }
 
             $employee->fill($data);
@@ -128,9 +165,10 @@ class EmployeeService
     {
         try {
             $employee = $this->find($id);
-            if (!$employee) {
+            if (! $employee) {
                 return false;
             }
+
             return $employee->delete();
         } catch (\Exception $ex) {
             return false;

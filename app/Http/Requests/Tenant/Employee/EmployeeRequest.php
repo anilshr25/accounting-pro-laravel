@@ -15,6 +15,7 @@ class EmployeeRequest extends FormRequest
     public function rules(): array
     {
         $employeeId = $this->route('id');
+
         return [
             'first_name' => 'nullable|string|max:255',
             'last_name' => 'nullable|string|max:255',
@@ -43,6 +44,8 @@ class EmployeeRequest extends FormRequest
             'bank_name' => 'nullable|string|max:255',
             'bank_account_number' => 'nullable|string|max:255',
             'status' => 'nullable|in:active,inactive',
+            'is_customer' => 'nullable|boolean',
+            'create_customer' => 'nullable|boolean',
         ];
     }
 }

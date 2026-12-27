@@ -2,23 +2,25 @@
 
 namespace App\Models\Tenant\Employee;
 
+use App\Models\Tenant\Customer\Customer;
+use App\Models\Tenant\Kye\Address\KyeAddress;
+use App\Models\Tenant\Kye\Education\KyeEducation;
+use App\Models\Tenant\Kye\EmergencyContact\KyeEmergencyContact;
+use App\Models\Tenant\Kye\Experience\KyeExperience;
+use App\Models\Tenant\Kye\Kye;
+use App\Models\Tenant\Kye\Service\KyeService;
+use App\Models\Tenant\Salary\Salary;
 use App\Services\Traits\Auditable;
-
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use App\Models\Tenant\Kye\Kye;
-use App\Models\Tenant\Kye\Address\KyeAddress;
-use App\Models\Tenant\Kye\Education\KyeEducation;
-use App\Models\Tenant\Kye\Experience\KyeExperience;
-use App\Models\Tenant\Kye\EmergencyContact\KyeEmergencyContact;
-use App\Models\Tenant\Kye\Service\KyeService;
-use App\Models\Tenant\Salary\Salary;
 
 class Employee extends Model
 {
-    use HasFactory, SoftDeletes, Auditable;
+    use Auditable, HasFactory, SoftDeletes;
+
     protected $table = 'employees';
+
     protected $fillable = [
         'first_name',
         'last_name',
@@ -34,8 +36,14 @@ class Employee extends Model
         'license_no',
         'bank_name',
         'bank_account_number',
-        'status'
+        'status',
+        'customer_id',
     ];
+
+    public function customer()
+    {
+        return $this->belongsTo(Customer::class, 'customer_id');
+    }
 
     public function kye()
     {

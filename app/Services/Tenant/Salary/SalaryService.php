@@ -22,7 +22,7 @@ class SalaryService
     public function paginate($request, $limit = 25)
     {
         $salary = $this->salary
-            ->with(['employee', 'payments'])
+            ->with('employee')
             ->when($request->filled('employee_id'), function ($query) use ($request) {
                 $query->where('employee_id', $request->employee_id);
             })
@@ -42,6 +42,41 @@ class SalaryService
             ->paginate($request->limit ?? $limit);
 
         return SalaryResource::collection($salary);
+    }
+
+    public function employeeSalaries($request, $employeeId, $limit = 25)
+    {
+        $paymentLimit = max(1, min(100, $request->integer('limit', $limit)));
+        $paymentPage = max(1, $request->integer('page', 1));
+
+        $salaries = $this->salary
+            ->with('employee')
+            ->where('employee_id', $employeeId)
+            ->when($request->filled('month'), function ($query) use ($request) {
+                $query->where('month', $request->month);
+            })
+            ->when($request->filled('payment_miti'), function ($query) use ($request) {
+                $query->where('payment_miti', 'like', "%{$request->payment_miti}%");
+            })
+            ->when($request->filled('status'), function ($query) use ($request) {
+                $query->where('status', $request->status);
+            })
+            ->when($request->filled('payment_method'), function ($query) use ($request) {
+                $query->where('payment_method', $request->payment_method);
+            })
+            ->latest()
+            ->get();
+
+        $salaries->each(function ($salary) use ($paymentLimit, $paymentPage) {
+            $payments = $salary->payments()
+                ->orderBy('id')
+                ->paginate($paymentLimit, ['*'], 'page', $paymentPage)
+                ->withQueryString();
+
+            $salary->setRelation('payments', $payments);
+        });
+
+        return SalaryResource::collection($salaries);
     }
 
     public function search($request, $limit = 10)
@@ -86,14 +121,30 @@ class SalaryService
         }
     }
 
-    public function find($id, $resource = false)
+    public function find($id, $resource = false, $request = null)
     {
-        $salary = $this->salary
-            ->with(['employee', 'payments'])
-            ->find($id);
+        $query = $this->salary->with('employee');
+
+        if (! ($resource && $request)) {
+            $query->with('payments');
+        }
+
+        $salary = $query->find($id);
 
         if (! $salary) {
             return null;
+        }
+
+        if ($resource && $request) {
+            $limit = max(1, min(100, $request->integer('limit', 25)));
+            $page = max(1, $request->integer('page', 1));
+
+            $payments = $salary->payments()
+                ->orderBy('id')
+                ->paginate($limit, ['*'], 'page', $page)
+                ->withQueryString();
+
+            $salary->setRelation('payments', $payments);
         }
 
         return $resource ? new SalaryResource($salary) : $salary;

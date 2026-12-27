@@ -3,6 +3,8 @@
 namespace App\Http\Resources\Tenant\Salary;
 
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Arr;
 
 class SalaryResource extends JsonResource
 {
@@ -26,7 +28,30 @@ class SalaryResource extends JsonResource
             'payment_miti' => $this->payment_miti,
             'payment_method' => $this->payment_method,
             'status' => $this->status,
-            'payments' => SalaryPaymentResource::collection($this->whenLoaded('payments')),
+            'payments' => $this->whenLoaded('payments', function () {
+                if ($this->payments instanceof LengthAwarePaginator) {
+                    $paginated = $this->payments->toArray();
+
+                    return [
+                        'data' => SalaryPaymentResource::collection($this->payments->items())->resolve(),
+                        'links' => [
+                            'first' => $paginated['first_page_url'] ?? null,
+                            'last' => $paginated['last_page_url'] ?? null,
+                            'prev' => $paginated['prev_page_url'] ?? null,
+                            'next' => $paginated['next_page_url'] ?? null,
+                        ],
+                        'meta' => Arr::except($paginated, [
+                            'data',
+                            'first_page_url',
+                            'last_page_url',
+                            'prev_page_url',
+                            'next_page_url',
+                        ]),
+                    ];
+                }
+
+                return SalaryPaymentResource::collection($this->payments);
+            }),
         ];
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\Tenant\Employee;
 
+use App\Http\Resources\Tenant\Kye\KyeResource;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 class EmployeeResource extends JsonResource
@@ -27,6 +28,10 @@ class EmployeeResource extends JsonResource
             'bank_name' => $this->bank_name,
             'bank_account_number' => $this->bank_account_number,
             'status' => $this->status,
+            'customer_id' => $this->customer_id,
+            'is_customer' => ! empty($this->customer_id),
+            
+            'kye' => $this->whenLoaded('kye', fn () => $this->kye ? new KyeResource($this->kye) : null),
         ];
     }
 }
