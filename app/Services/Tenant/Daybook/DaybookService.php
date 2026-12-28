@@ -15,7 +15,7 @@ class DaybookService
     public function paginate(Request $request, int $limit = 25)
     {
         $date = Carbon::parse($request->date)->toDateString();
-        $summary = $this->reports->daily($date, $request->integer('limit', $limit));
+        $summary = $this->reports->daily($date, $request->integer('limit', $limit), $request->integer('page', 1));
         $daybooks = $summary['entries'];
         unset($summary['entries']);
         $summary['grossSales'] = $summary['cashSales'] + $summary['fonepaySales'] + $summary['cardpaySales']

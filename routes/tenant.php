@@ -148,8 +148,7 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
     $route->delete('customer/{id}', [CustomerController::class, 'destroy'])
         ->middleware('permission.type:customer,delete');
 
-    $route->get('daybook', [DaybookController::class, 'index'])
-        ->middleware('permission.type:daybook,view');
+    $route->get('daybook', [DaybookController::class, 'index']);
     $route->post('daybook', [DaybookController::class, 'store'])
         ->middleware('permission.type:daybook,create');
     $route->get('daybook/{id}', [DaybookController::class, 'show'])
