@@ -41,11 +41,15 @@ approve() { python3 scripts/accounting-build-manifest.py >"$SHARED_DIR/accountin
 reject() { if bash "$tmp/$1.hook"; then exit 1; fi; }
 reject verify
 reject workers
-reject migrate
+reject migrate 2>"$tmp/reason"
+grep -Fq "No valid approval found for commit $sha" "$tmp/reason"
+grep -Fq 'successful backup restore test' "$tmp/reason"
+grep -Fq 'one-time approval before retrying' "$tmp/reason"
 approve
 DEPLOY_SHA=wrong reject migrate
 FLOCK_FAIL=1 reject migrate
-EXPIRED=1 reject migrate
+EXPIRED=1 reject migrate 2>"$tmp/reason"
+grep -Fq 'outside the one-hour window' "$tmp/reason"
 approve
 mkdir -p database/schema config
 for file in database/schema/tenant-schema.sql database/schema/central-schema.dump config/extra.php artisan; do
@@ -65,7 +69,8 @@ reject migrate
 unlink database/migrations/new.php
 approve
 echo modified >frontend/app.js
-reject migrate
+reject migrate 2>"$tmp/reason"
+grep -Fq 'portal or tenant build differs' "$tmp/reason"
 approve
 ln -s app.js frontend/link
 reject migrate

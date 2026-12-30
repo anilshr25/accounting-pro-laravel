@@ -167,16 +167,16 @@ require_receipt() {
 ```bash
 [[ ! -e "$receipt" && ! -L "$receipt" && ! -e "$verified" && ! -L "$verified" ]] || fail "Release already migrated."
 gate="$shared/accounting-approved-$sha"
-[[ -f "$gate" && ! -L "$gate" ]] || fail "Missing maintenance and verified restore approval for $sha."
+[[ -f "$gate" && ! -L "$gate" ]] || fail "Accounting Pro migrations blocked. No valid approval found for commit $sha. Ask the release operator to confirm maintenance and a successful backup restore test, then issue a one-time approval before retrying."
 # Consume before any writes. A failed attempt requires fresh operator review.
 claimed=$(mktemp -d "$shared/.accounting-attempt.XXXXXXXX")
 mv "$gate" "$claimed/approval"
-[[ -f "$claimed/approval" && ! -L "$claimed/approval" ]] || fail "Invalid approval."
+[[ -f "$claimed/approval" && ! -L "$claimed/approval" ]] || fail "Accounting Pro migrations blocked. The approval file is invalid. Ask the release operator to review this release and issue a new one-time approval."
 fingerprint
 now=$(date +%s)
 stamp=$(stat -c %Y "$claimed/approval")
-((stamp <= now && now - stamp <= 3600)) || fail "Maintenance approval expired."
-printf '%s\n' "$builds" | cmp -s - "$claimed/approval" || fail "Builds differ from the approved pair."
+((stamp <= now && now - stamp <= 3600)) || fail "Accounting Pro migrations blocked. The approval timestamp is outside the one-hour window. Ask the release operator to check the server clock and renew approval before retrying."
+printf '%s\n' "$builds" | cmp -s - "$claimed/approval" || fail "Accounting Pro migrations blocked. The portal or tenant build differs from the approved version. Ask the release operator to verify both builds and issue a new approval before retrying."
 artisan config:cache
 artisan route:cache
 artisan view:cache
