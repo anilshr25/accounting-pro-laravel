@@ -46,11 +46,11 @@ class SalaryService
 
     public function employeeSalaries($request, $employeeId, $limit = 25)
     {
-        $paymentLimit = max(1, min(100, $request->integer('limit', $limit)));
-        $paymentPage = max(1, $request->integer('page', 1));
+        $limit = max(1, min(100, $request->integer('limit', $limit)));
+        $page = max(1, $request->integer('page', 1));
 
         $salaries = $this->salary
-            ->with('employee')
+            ->with(['employee', 'payments' => fn ($query) => $query->orderBy('id')])
             ->where('employee_id', $employeeId)
             ->when($request->filled('month'), function ($query) use ($request) {
                 $query->where('month', $request->month);
@@ -65,16 +65,9 @@ class SalaryService
                 $query->where('payment_method', $request->payment_method);
             })
             ->latest()
-            ->get();
-
-        $salaries->each(function ($salary) use ($paymentLimit, $paymentPage) {
-            $payments = $salary->payments()
-                ->orderBy('id')
-                ->paginate($paymentLimit, ['*'], 'page', $paymentPage)
-                ->withQueryString();
-
-            $salary->setRelation('payments', $payments);
-        });
+            ->latest('id')
+            ->paginate($limit, ['*'], 'page', $page)
+            ->withQueryString();
 
         return SalaryResource::collection($salaries);
     }

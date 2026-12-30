@@ -58,10 +58,7 @@ class EmployeeService
     public function store($data)
     {
         try {
-            $wantsCustomer = filter_var(
-                $data['is_customer'] ?? $data['create_customer'] ?? false,
-                FILTER_VALIDATE_BOOLEAN
-            );
+            $wantsCustomer = $this->wantsCustomer($data) ?? false;
             unset($data['is_customer'], $data['create_customer']);
 
             if (isset($data['image'])) {
@@ -84,16 +81,7 @@ class EmployeeService
                 $employee = $this->employee->create($data);
 
                 if ($wantsCustomer) {
-                    $name = trim(($data['first_name'] ?? '').' '.($data['last_name'] ?? ''));
-
-                    $customer = Customer::create([
-                        'name' => $name !== '' ? $name : 'Employee '.$employee->id,
-                        'email' => $data['email'] ?? null,
-                        'phone' => $data['phone'] ?? '',
-                        'address' => $data['address'] ?? null,
-                    ]);
-
-                    $employee->update(['customer_id' => $customer->id]);
+                    $this->syncCustomer($employee, $data);
                 }
 
                 return $employee->fresh();
@@ -131,6 +119,8 @@ class EmployeeService
             }
 
             $data = array_filter($data, fn ($v) => $v !== null);
+            $wantsCustomer = $this->wantsCustomer($data);
+            unset($data['is_customer'], $data['create_customer']);
 
             if (request()->hasFile('image')) {
 
@@ -152,12 +142,73 @@ class EmployeeService
                 $data['image'] = 'uploads/employee/'.$filename;
             }
 
-            $employee->fill($data);
-            $employee->save();
+            return DB::transaction(function () use ($employee, $data, $wantsCustomer) {
+                $employee->fill($data);
+                $employee->save();
 
-            return true;
+                if ($wantsCustomer === true) {
+                    $this->syncCustomer($employee, $data);
+                } elseif ($wantsCustomer === false && $employee->customer_id) {
+                    $employee->update(['customer_id' => null]);
+                }
+
+                return true;
+            });
         } catch (\Exception $ex) {
             return false;
+        }
+    }
+
+    private function wantsCustomer(array $data): ?bool
+    {
+        if (! array_key_exists('is_customer', $data) && ! array_key_exists('create_customer', $data)) {
+            return null;
+        }
+
+        return filter_var(
+            $data['is_customer'] ?? $data['create_customer'],
+            FILTER_VALIDATE_BOOLEAN,
+            FILTER_NULL_ON_FAILURE
+        );
+    }
+
+    private function syncCustomer(Employee $employee, array $data): void
+    {
+        $customer = $employee->customer;
+
+        if (! $customer) {
+            $name = trim(($employee->first_name ?? '').' '.($employee->last_name ?? ''));
+
+            $customer = Customer::create([
+                'name' => $name !== '' ? $name : 'Employee '.$employee->id,
+                'email' => $data['email'] ?? $employee->email,
+                'phone' => $data['phone'] ?? $employee->phone ?? '',
+                'address' => $data['address'] ?? $employee->address,
+            ]);
+
+            $employee->update(['customer_id' => $customer->id]);
+
+            return;
+        }
+
+        $updates = [];
+
+        if (array_key_exists('first_name', $data) || array_key_exists('last_name', $data)) {
+            $name = trim(($employee->first_name ?? '').' '.($employee->last_name ?? ''));
+
+            if ($name !== '') {
+                $updates['name'] = $name;
+            }
+        }
+
+        foreach (['email', 'phone', 'address'] as $field) {
+            if (array_key_exists($field, $data)) {
+                $updates[$field] = $employee->{$field};
+            }
+        }
+
+        if ($updates) {
+            $customer->update($updates);
         }
     }
 
