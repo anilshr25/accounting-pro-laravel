@@ -1,10 +1,10 @@
 # Accounting Pro production hooks
 
 Use with [the release checklist](production-release.md). Use the three required
-Futech Deploy hooks below with one attempt and stop on failure. Set each script
-to the common block followed by its phase block. Futech supplies RELEASE_DIR,
+Futech Deploy hooks below with one attempt and stop on failure. Use the migrate block alone for migrations.
+For verify and workers, prepend the common block to the phase block. Futech supplies RELEASE_DIR,
 CURRENT_DIR, RELEASE_NAME, SHARED_DIR and DEPLOY_PHP. Use Linux Bash, flock,
-GNU stat, Python 3.8+, cmp, Git and the configured PHP executable. Sync both
+Python 3.8+, cmp, Git and the configured PHP executable. Sync both
 builds into the candidate before the migration hook. Do not add a second migrate
 command or a cache clear between phases.
 
@@ -86,7 +86,7 @@ reviewed Git commit and MANIFEST_TOOL to the absolute path of
 Queue a fresh full deployment pinned to BACKEND_SHA within one hour. The
 approval attests to manual checks. It binds the paths and contents of both extracted builds and the Git
 commit. Futech verifies the complete encrypted archive digests separately.
-The hook consumes approval even on failure. Reconcile any partial migrations
+Once claimed, approval is consumed even on failure. Reconcile any partial migrations
 and review backups before retrying. Never automatically migrate down or reopen
 traffic on failure. Retain the migration and verification receipts through activation. The worker
 hook requires successful verification of the same release, commit and builds.
@@ -164,34 +164,24 @@ require_receipt() {
 
 ### migrate
 
+Install only once the candidate includes `accounting:deploy-migrate`. The Git
+guard runs before PHP loads candidate code. Artisan owns approval, locking,
+build verification, cache preparation, migration order and receipt creation.
+Keep the environment variables exported for the command and its subprocesses.
+
 ```bash
-[[ ! -e "$receipt" && ! -L "$receipt" && ! -e "$verified" && ! -L "$verified" ]] || fail "Release already migrated."
-gate="$shared/accounting-approved-$sha"
-[[ -f "$gate" && ! -L "$gate" ]] || fail "Accounting Pro migrations blocked. No valid approval found for commit $sha. Ask the release operator to confirm maintenance and a successful backup restore test, then issue a one-time approval before retrying."
-# Consume before any writes. A failed attempt requires fresh operator review.
-claimed=$(mktemp -d "$shared/.accounting-attempt.XXXXXXXX")
-mv "$gate" "$claimed/approval"
-[[ -f "$claimed/approval" && ! -L "$claimed/approval" ]] || fail "Accounting Pro migrations blocked. The approval file is invalid. Ask the release operator to review this release and issue a new one-time approval."
-fingerprint
-now=$(date +%s)
-stamp=$(stat -c %Y "$claimed/approval")
-((stamp <= now && now - stamp <= 3600)) || fail "Accounting Pro migrations blocked. The approval timestamp is outside the one-hour window. Ask the release operator to check the server clock and renew approval before retrying."
-printf '%s\n' "$builds" | cmp -s - "$claimed/approval" || fail "Accounting Pro migrations blocked. The portal or tenant build differs from the approved version. Ask the release operator to verify both builds and issue a new approval before retrying."
-artisan config:cache
-artisan route:cache
-artisan view:cache
-check_release --preflight
-artisan accounting:db-health
-check_unchanged
-artisan migrate --database=central --force --isolated=1
-check_release --central-only
-artisan accounting:db-health
-check_unchanged
-artisan tenants:migrate --database=tenant --force
-check_release
-artisan accounting:db-health
-check_unchanged
-(set -C; identity > "$receipt")
+set -euo pipefail
+cd "${RELEASE_DIR:?}"
+export RELEASE_DIR SHARED_DIR RELEASE_NAME DEPLOY_PHP DEPLOY_SHA
+# Verify the checkout before loading Laravel.
+sha=$(git rev-parse --verify HEAD)
+DEPLOY_SHA=${DEPLOY_SHA:-$sha}
+[[ "$DEPLOY_SHA" == "$sha" ]] || { echo "Unexpected release commit." >&2; exit 1; }
+changes=$(git status --porcelain --ignored --untracked-files=all -- \
+    artisan composer.json composer.lock public/index.php database/{migrations,schema,seeders} \
+    app config routes bootstrap/{app,providers}.php scripts/accounting-build-manifest.py)
+[[ -z "$changes" ]] || { echo "Release sources differ from the approved commit." >&2; exit 1; }
+"${DEPLOY_PHP:?}" artisan accounting:deploy-migrate --no-interaction
 ```
 
 ### verify
