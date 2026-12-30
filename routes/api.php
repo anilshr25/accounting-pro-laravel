@@ -44,6 +44,8 @@ Route::group([
         $route->get('/business', [BusinessController::class, 'index']);
         $route->get('/business/search', [BusinessController::class, 'search']);
         $route->post('/business', [BusinessController::class, 'store']);
+        $route->post('/business/{id}/approve', [BusinessController::class, 'approve']);
+        $route->post('/business/{id}/reject', [BusinessController::class, 'reject']);
         $route->get('/business/{id}', [BusinessController::class, 'show']);
         $route->put('/business/{id}', [BusinessController::class, 'update']);
         $route->delete('/business/{id}', [BusinessController::class, 'destroy']);
@@ -68,6 +70,18 @@ Route::prefix('owner')->middleware(['web', 'auth:owner', RequireActiveAccount::c
     $route->post('business-applications/{id}/read/{status}', [BusinessApplicationController::class, 'acknowledge'])
         ->whereNumber('id')->whereIn('status', ['approved', 'rejected', 'failed', 'closed']);
     $route->post('business-applications', [BusinessApplicationController::class, 'store'])->middleware('throttle:10,1');
+
+    $route->get('/business', [BusinessController::class, 'indexOwned']);
+    $route->post('/business', [BusinessController::class, 'store']);
+    $route->get('/business/{id}', [BusinessController::class, 'show']);
+    $route->put('/business/{id}', [BusinessController::class, 'update']);
+    $route->delete('/business/{id}', [BusinessController::class, 'destroy']);
+
+    $route->get('/owner-user', [OwnerUserController::class, 'index']);
+    $route->post('/owner-user', [OwnerUserController::class, 'store']);
+    $route->get('/owner-user/{id}', [OwnerUserController::class, 'show']);
+    $route->put('/owner-user/{id}', [OwnerUserController::class, 'update']);
+    $route->delete('/owner-user/{id}', [OwnerUserController::class, 'destroy']);
 
     $route->post('/user', [UserController::class, 'store'])
         ->middleware('permission.type:user,create');

@@ -74,6 +74,7 @@ class AppLoginController extends Controller
                     'email' => $ownerUser->email,
                     'user_type' => 'owner',
                     'token' => $token,
+                    'last_tenant_id' => $ownerUser->last_tenant_id,
                     'businesses' => $businesses,
                 ],
             ], 200);
@@ -132,6 +133,7 @@ class AppLoginController extends Controller
                     'email' => $user->email,
                     'user_type' => 'user',
                     'token' => $token,
+                    'last_tenant_id' => $user->last_tenant_id,
                     'businesses' => $businesses,
                 ],
             ], 200);
@@ -181,6 +183,7 @@ class AppLoginController extends Controller
                     ),
                     'email' => $user->email,
                     'user_type' => 'owner',
+                    'last_tenant_id' => $user->last_tenant_id,
                     'businesses' => $businesses,
                 ],
             ], 200);
@@ -211,6 +214,7 @@ class AppLoginController extends Controller
                     'name' => $user->name,
                     'email' => $user->email,
                     'user_type' => 'user',
+                    'last_tenant_id' => $user->last_tenant_id,
                     'businesses' => $businesses,
                 ],
             ], 200);
@@ -274,6 +278,10 @@ class AppLoginController extends Controller
                 ], 403);
             }
 
+            $user->update([
+                'last_tenant_id' => $business->tenant_id,
+            ]);
+
             $token->selected_tenant_id = $business->tenant_id;
             $token->save();
 
@@ -305,6 +313,10 @@ class AppLoginController extends Controller
                     'message' => 'This business is not assigned to this user.',
                 ], 403);
             }
+
+            $user->update([
+                'last_tenant_id' => $tenant->id,
+            ]);
 
             $token->selected_tenant_id = $tenant->id;
             $token->save();

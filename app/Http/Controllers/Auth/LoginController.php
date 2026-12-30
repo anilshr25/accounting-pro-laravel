@@ -163,6 +163,7 @@ class LoginController extends Controller
                     ),
                     'email' => $owner->email,
                     'user_type' => 'owner',
+                    'last_tenant_id' => $owner->last_tenant_id,
                     'businesses' => $businesses,
                 ],
             ], 200);
@@ -222,6 +223,7 @@ class LoginController extends Controller
                     'email' => $user->email,
                     'user_type' => 'user',
                     'is_active' => (bool) $user->is_active,
+                    'last_tenant_id' => $user->last_tenant_id,
                     'businesses' => $businesses,
                 ],
             ], 200);
@@ -322,6 +324,10 @@ class LoginController extends Controller
                 ], 403);
             }
 
+            $owner->update([
+                'last_tenant_id' => $business->tenant_id,
+            ]);
+
             session()->put([
                 'tenant_id' => $business->tenant_id,
                 'business_id' => $business->id,
@@ -370,6 +376,10 @@ class LoginController extends Controller
                     'message' => 'This business is not assigned to this user.',
                 ], 403);
             }
+
+            $user->update([
+                'last_tenant_id' => $tenant->id,
+            ]);
 
             session()->put([
                 'tenant_id' => $tenant->id,

@@ -3,13 +3,11 @@
 
 <head>
     <meta charset="UTF-8">
-
-    <title>Supplier Export</title>
-
+    <title>Suppliers Export</title>
     <style>
         body {
             font-family: DejaVu Sans, sans-serif;
-            font-size: 12px;
+            font-size: 11px;
         }
 
         h2 {
@@ -17,9 +15,9 @@
             margin-bottom: 5px;
         }
 
-        .fiscal-year {
+        .meta {
             text-align: center;
-            margin-bottom: 20px;
+            margin-bottom: 10px;
         }
 
         table {
@@ -30,7 +28,8 @@
         th,
         td {
             border: 1px solid #000;
-            padding: 8px;
+            padding: 6px;
+            vertical-align: top;
         }
 
         th {
@@ -44,43 +43,40 @@
 </head>
 
 <body>
-
-    <h2>Supplier Report</h2>
-
-    <div class="fiscal-year">
-        Fiscal Year: {{ $fiscalYear }}
-    </div>
-
+    <h2>Suppliers</h2>
+    @if(!empty($fiscalYear))
+        <div class="meta">Fiscal Year: {{ $fiscalYear }}</div>
+    @endif
     <table>
         <thead>
             <tr>
                 <th>SN</th>
-                <th>Party Name</th>
-                <th>Date</th>
-                <th>Miti</th>
+                <th>Name</th>
+                <th>Email</th>
+                <th>Phone</th>
+                <th>Address</th>
+                <th>Opening Balance</th>
                 <th>Closing Balance</th>
+                <th>PAN</th>
+                <th>Payment Terms</th>
             </tr>
         </thead>
-
         <tbody>
             @foreach ($suppliers as $supplier)
                 <tr>
                     <td>{{ $loop->iteration }}</td>
-
-                    <td>{{ $supplier['party_name'] }}</td>
-
-                    <td>{{ $supplier['date'] ?? '-' }}</td>
-
-                    <td>{{ $supplier['miti'] ?? '-' }}</td>
-
-                    <td class="amount">
-                        {{ number_format((float) $supplier['amount'], 2) }}
-                    </td>
+                    <td>{{ $supplier->name }}</td>
+                    <td>{{ $supplier->email ?? '-' }}</td>
+                    <td>{{ $supplier->phone ?? '-' }}</td>
+                    <td>{{ $supplier->address ?? '-' }}</td>
+                    <td class="amount">{{ number_format((float) ($supplier->fiscal_opening_balance ?? $supplier->opening_balance ?? 0), 2) }}</td>
+                    <td class="amount">{{ number_format((float) ($supplier->fiscal_closing_balance ?? $supplier->closing_balance ?? 0), 2) }}</td>
+                    <td>{{ $supplier->pan ?? '-' }}</td>
+                    <td>{{ $supplier->payment_terms ?? '-' }}</td>
                 </tr>
             @endforeach
         </tbody>
     </table>
-
 </body>
 
 </html>

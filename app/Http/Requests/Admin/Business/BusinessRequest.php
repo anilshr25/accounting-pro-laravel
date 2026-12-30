@@ -39,7 +39,7 @@ class BusinessRequest extends FormRequest
             'address' => ['nullable', 'string', 'max:255'],
             'status' => [
                 'nullable',
-                Rule::in(['active', 'inactive']),
+                Rule::in(['active', 'inactive', 'pending']),
             ],
 
             'tenant_id' => ['missing'],

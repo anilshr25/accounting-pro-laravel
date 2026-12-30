@@ -12,9 +12,29 @@ class EmployeeRequest extends FormRequest
         return true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        foreach (['is_customer', 'create_customer'] as $field) {
+            if (! $this->has($field)) {
+                continue;
+            }
+
+            $value = $this->input($field);
+
+            if (is_string($value)) {
+                $normalized = strtolower(trim($value));
+
+                if (in_array($normalized, ['true', 'false'], true)) {
+                    $this->merge([$field => $normalized === 'true']);
+                }
+            }
+        }
+    }
+
     public function rules(): array
     {
         $employeeId = $this->route('id');
+
         return [
             'first_name' => 'nullable|string|max:255',
             'last_name' => 'nullable|string|max:255',
@@ -43,6 +63,8 @@ class EmployeeRequest extends FormRequest
             'bank_name' => 'nullable|string|max:255',
             'bank_account_number' => 'nullable|string|max:255',
             'status' => 'nullable|in:active,inactive',
+            'is_customer' => 'nullable|boolean',
+            'create_customer' => 'nullable|boolean',
         ];
     }
 }

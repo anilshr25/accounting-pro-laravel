@@ -2,41 +2,56 @@
 
 namespace App\Services\Tenant\Supplier;
 
-use App\Models\Tenant\Supplier\Supplier;
 use App\Http\Resources\Tenant\Supplier\SupplierResource;
 use App\Models\Tenant\Ledger\Ledger;
+use App\Models\Tenant\Supplier\Supplier;
+use Illuminate\Http\Request;
 
 class SupplierService
 {
     protected $supplier;
+
     public function __construct(Supplier $supplier)
     {
         $this->supplier = $supplier;
     }
-    public function paginate($request, $limit = 25)
+
+    protected function resolveFiscalYear($request)
     {
         $fiscalYear = $request->input('fiscal_year');
 
-        if (!$fiscalYear) {
+        if (! $fiscalYear) {
             $todayMiti = now()->format('Y-m-d');
 
             $year = (int) substr($todayMiti, 0, 4);
             $month = (int) substr($todayMiti, 5, 2);
 
             if ($month >= 4) {
-                $fiscalYear = $year . '/' . substr($year + 1, -2);
+                $fiscalYear = $year.'/'.substr($year + 1, -2);
             } else {
-                $fiscalYear = ($year - 1) . '/' . substr($year, -2);
+                $fiscalYear = ($year - 1).'/'.substr($year, -2);
             }
         }
 
         [$startYear] = explode('/', $fiscalYear);
-
         $startYear = (int) trim($startYear);
 
-        $mitiFrom = "{$startYear}-04-01";
-        $mitiUpto = ($startYear + 1) . "-03-31";
-        $suppliers = $this->supplier
+        return [
+            'fiscal_year' => $fiscalYear,
+            'start_year' => $startYear,
+            'miti_from' => "{$startYear}-04-01",
+            'miti_upto' => ($startYear + 1).'-03-31',
+        ];
+    }
+
+    protected function applyFilters($query, $request)
+    {
+        $supplierIds = $this->resolveSupplierIds($request);
+
+        return $query
+            ->when($supplierIds !== [], function ($query) use ($supplierIds) {
+                $query->whereIn('id', $supplierIds);
+            })
             ->when($request->filled('search'), function ($query) use ($request) {
                 $query->where(function ($sub) use ($request) {
                     $info = $request->search;
@@ -52,53 +67,84 @@ class SupplierService
             })
             ->when($request->filled('pan'), function ($query) use ($request) {
                 $query->where('pan', 'like', "%{$request->pan}%");
-            })
-            ->paginate($request->limit ?? $limit);
+            });
+    }
 
+    protected function resolveSupplierIds($request): array
+    {
+        $ids = $request->input('supplier_ids');
+
+        if (is_string($ids)) {
+            $ids = explode(',', $ids);
+        }
+
+        if (! is_array($ids)) {
+            return [];
+        }
+
+        return array_values(array_filter(array_map('intval', $ids), fn ($id) => $id > 0));
+    }
+
+    protected function attachFiscalBalances($suppliers, $mitiFrom, $mitiUpto)
+    {
         $suppliers->getCollection()->transform(function ($supplier) use ($mitiFrom, $mitiUpto) {
-
-            $openingLedger = Ledger::query()
-                ->where('party_type', 'supplier')
-                ->where('party_id', $supplier->id)
-                ->whereNull('deleted_at')
-                ->where('miti', '<', $mitiFrom)
-                ->orderByDesc('miti')
-                ->orderByDesc('id')
-                ->first();
-
-            $openingBalance = $openingLedger
-                ? (float) $openingLedger->balance
-                : (float) ($supplier->opening_balance ?? 0);
-
-            $closingLedger = Ledger::query()
-                ->where('party_type', 'supplier')
-                ->where('party_id', $supplier->id)
-                ->whereNull('deleted_at')
-                ->whereBetween('miti', [$mitiFrom, $mitiUpto])
-                ->orderByDesc('miti')
-                ->orderByDesc('id')
-                ->first();
-
-            $closingBalance = $closingLedger
-                ? (float) $closingLedger->balance
-                : $openingBalance;
-
-            $supplier->fiscal_opening_balance = number_format(
-                $openingBalance,
-                2,
-                '.',
-                ''
-            );
-
-            $supplier->fiscal_closing_balance = number_format(
-                $closingBalance,
-                2,
-                '.',
-                ''
-            );
+            $this->fillFiscalBalances($supplier, $mitiFrom, $mitiUpto);
 
             return $supplier;
         });
+
+        return $suppliers;
+    }
+
+    protected function fillFiscalBalances($supplier, $mitiFrom, $mitiUpto)
+    {
+        $openingLedger = Ledger::query()
+            ->where('party_type', 'supplier')
+            ->where('party_id', $supplier->id)
+            ->whereNull('deleted_at')
+            ->where('miti', '<', $mitiFrom)
+            ->orderByDesc('miti')
+            ->orderByDesc('id')
+            ->first();
+
+        $openingBalance = $openingLedger
+            ? (float) $openingLedger->balance
+            : (float) ($supplier->opening_balance ?? 0);
+
+        $closingLedger = Ledger::query()
+            ->where('party_type', 'supplier')
+            ->where('party_id', $supplier->id)
+            ->whereNull('deleted_at')
+            ->whereBetween('miti', [$mitiFrom, $mitiUpto])
+            ->orderByDesc('miti')
+            ->orderByDesc('id')
+            ->first();
+
+        $closingBalance = $closingLedger
+            ? (float) $closingLedger->balance
+            : $openingBalance;
+
+        $supplier->fiscal_opening_balance = number_format($openingBalance, 2, '.', '');
+        $supplier->fiscal_closing_balance = number_format($closingBalance, 2, '.', '');
+
+        return $supplier;
+    }
+
+    public function paginate($request, $limit = 25)
+    {
+        $fy = $this->resolveFiscalYear($request);
+        $query = $this->applyFilters($this->supplier->query(), $request);
+        $perPage = $request->integer('limit', $limit);
+
+        if ($perPage === 0) {
+            $total = (clone $query)->count();
+            $suppliers = $query->paginate(max(1, $total), ['*'], 'page', 1);
+        } else {
+            $suppliers = $query->paginate(max(1, $perPage));
+        }
+
+        $this->attachFiscalBalances($suppliers, $fy['miti_from'], $fy['miti_upto']);
+
         return SupplierResource::collection($suppliers);
     }
 
@@ -116,7 +162,24 @@ class SupplierService
             ->orderBy('id', 'DESC')
             ->limit($limit)
             ->get();
+
         return SupplierResource::collection($supplier);
+    }
+
+    public function exportCollection($request)
+    {
+        $fy = $this->resolveFiscalYear($request);
+        $suppliers = $this->applyFilters($this->supplier->query(), $request)
+            ->orderBy('name')
+            ->get();
+
+        $suppliers->transform(function ($supplier) use ($fy) {
+            $this->fillFiscalBalances($supplier, $fy['miti_from'], $fy['miti_upto']);
+
+            return $supplier;
+        });
+
+        return $suppliers;
     }
 
     public function store($data)
@@ -132,69 +195,14 @@ class SupplierService
     {
         $supplier = $this->supplier->find($id);
 
-        if (!$supplier) {
+        if (! $supplier) {
             return null;
         }
 
         if ($resource) {
-            if (!$fiscalYear) {
-                $todayMiti = now()->format('Y-m-d');
-
-                $year = (int) substr($todayMiti, 0, 4);
-                $month = (int) substr($todayMiti, 5, 2);
-
-                if ($month >= 4) {
-                    $fiscalYear = $year . '/' . substr($year + 1, -2);
-                } else {
-                    $fiscalYear = ($year - 1) . '/' . substr($year, -2);
-                }
-            }
-
-            [$startYear] = explode('/', $fiscalYear);
-            $startYear = (int) trim($startYear);
-
-            $mitiFrom = "{$startYear}-04-01";
-            $mitiUpto = ($startYear + 1) . "-03-31";
-
-            $openingLedger = Ledger::query()
-                ->where('party_type', 'supplier')
-                ->where('party_id', $supplier->id)
-                ->whereNull('deleted_at')
-                ->where('miti', '<', $mitiFrom)
-                ->orderByDesc('miti')
-                ->orderByDesc('id')
-                ->first();
-
-            $openingBalance = $openingLedger
-                ? (float) $openingLedger->balance
-                : (float) ($supplier->opening_balance ?? 0);
-
-            $closingLedger = Ledger::query()
-                ->where('party_type', 'supplier')
-                ->where('party_id', $supplier->id)
-                ->whereNull('deleted_at')
-                ->whereBetween('miti', [$mitiFrom, $mitiUpto])
-                ->orderByDesc('miti')
-                ->orderByDesc('id')
-                ->first();
-
-            $closingBalance = $closingLedger
-                ? (float) $closingLedger->balance
-                : $openingBalance;
-
-            $supplier->fiscal_opening_balance = number_format(
-                $openingBalance,
-                2,
-                '.',
-                ''
-            );
-
-            $supplier->fiscal_closing_balance = number_format(
-                $closingBalance,
-                2,
-                '.',
-                ''
-            );
+            $request = new Request(['fiscal_year' => $fiscalYear]);
+            $fy = $this->resolveFiscalYear($request);
+            $this->fillFiscalBalances($supplier, $fy['miti_from'], $fy['miti_upto']);
         }
 
         return $resource
@@ -206,9 +214,10 @@ class SupplierService
     {
         try {
             $supplier = $this->find($id);
-            if (!$supplier) {
+            if (! $supplier) {
                 return false;
             }
+
             return $supplier->update($data);
         } catch (\Exception $ex) {
             return false;
@@ -219,51 +228,13 @@ class SupplierService
     {
         try {
             $supplier = $this->find($id);
-            if (!$supplier) {
+            if (! $supplier) {
                 return false;
             }
+
             return $supplier->delete();
         } catch (\Exception $ex) {
             return false;
         }
-    }
-
-    public function getExportData($fiscalYear, $supplierIds)
-    {
-        [$startYear] = explode('/', $fiscalYear);
-
-        $startYear = (int) trim($startYear);
-
-        $mitiFrom = "{$startYear}-04-01";
-        $mitiUpto = ($startYear + 1) . "-03-31";
-
-        $suppliers = $this->supplier
-            ->whereIn('id', $supplierIds)
-            ->get();
-
-        $data = [];
-
-        foreach ($suppliers as $supplier) {
-
-            $lastLedger = Ledger::query()
-                ->where('party_type', 'supplier')
-                ->where('party_id', $supplier->id)
-                ->whereBetween('miti', [$mitiFrom, $mitiUpto])
-                ->orderByDesc('miti')
-                ->orderByDesc('id')
-                ->first();
-
-            $data[] = [
-                'party_id' => $supplier->id,
-                'party_name' => $supplier->name,
-                'date' => $lastLedger?->date?->format('Y-m-d'),
-                'miti' => $lastLedger?->miti
-                    ? \Carbon\Carbon::parse($lastLedger->miti)->format('Y-m-d')
-                    : null,
-                'amount' => $lastLedger?->balance ?? '0.00',
-            ];
-        }
-
-        return $data;
     }
 }

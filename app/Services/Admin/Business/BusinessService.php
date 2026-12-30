@@ -37,6 +37,27 @@ class BusinessService
         return BusinessResource::collection($business);
     }
 
+    public function paginateOwned($request, $limit = 25)
+    {
+        $ownerId = auth('owner')->id();
+
+        $business = $this->business
+            ->with(['owners', 'tenant'])
+            ->when($request->filled('name'), function ($query) use ($request) {
+                $query->where('name', 'like', '%'.$request->name.'%');
+            })
+            ->when($request->filled('email'), function ($query) use ($request) {
+                $query->where('email', $request->email);
+            })
+            ->when($request->filled('status'), function ($query) use ($request) {
+                $query->where('status', $request->status);
+            })
+            ->latest('id')
+            ->paginate(max(1, min(100, $request->integer('limit', $limit))));
+
+        return BusinessResource::collection($business);
+    }
+
     public function search($request, $limit = 10)
     {
         $business = $this->business
@@ -61,6 +82,60 @@ class BusinessService
         return new BusinessResource(app(BusinessApplicationRepository::class)->ownedBusiness($owner, $id));
     }
 
+    public function reject($id)
+    {
+        try {
+            $business = $this->business
+                ->where('status', 'pending')
+                ->find($id);
+
+            if (! $business) {
+                return false;
+            }
+
+            return $business->forceDelete();
+        } catch (\Exception $ex) {
+            report($ex);
+            return false;
+        }
+    }
+
+    protected function syncOwners($business, array $ownerIds): void
+    {
+        if (empty($ownerIds)) {
+            return;
+        }
+
+        $ownerData = [];
+        foreach (array_values(array_unique($ownerIds)) as $index => $ownerId) {
+            $ownerData[$ownerId] = ['is_primary' => $index === 0];
+        }
+
+        $business->owners()->sync($ownerData);
+    }
+
+    protected function resolveOwnerIdsForStore(array $data, ?int $ownerId = null): array
+    {
+        $actingOwner = auth('owner')->user();
+        $actingAdmin = auth('admin')->user();
+        $actingOwnerId = $ownerId
+            ?? ($actingOwner && ! $actingAdmin ? (int) $actingOwner->id : null);
+
+        if ($actingOwnerId) {
+            $ids = [(int) $actingOwnerId];
+            if (! empty($data['owner_user_ids']) && is_array($data['owner_user_ids'])) {
+                $ids = array_merge($ids, array_map('intval', $data['owner_user_ids']));
+            }
+            return array_values(array_unique($ids));
+        }
+
+        if (! empty($data['owner_user_ids']) && is_array($data['owner_user_ids'])) {
+            return array_values(array_unique(array_map('intval', $data['owner_user_ids'])));
+        }
+
+        return [];
+    }
+
     public function find($id, $resource = false)
     {
         $business = $this->business
@@ -79,6 +154,16 @@ class BusinessService
             : $business;
     }
 
+    public function ownedBy($businessId, int $ownerId): bool
+    {
+        return $this->business
+            ->where('id', $businessId)
+            ->whereHas('owners', function ($q) use ($ownerId) {
+                $q->where('owner_users.id', $ownerId);
+            })
+            ->exists();
+    }
+
     public function update($id, $data)
     {
         try {
@@ -90,6 +175,16 @@ class BusinessService
                     return false;
                 }
 
+                $actingOwner = auth('owner')->user();
+                $actingAdmin = auth('admin')->user();
+                if ($actingOwner && ! $actingAdmin) {
+                    $owns = $business->owners()->where('owner_users.id', $actingOwner->id)->exists();
+                    if (! $owns) {
+                        return false;
+                    }
+                    unset($data['status'], $data['tenant_id']);
+                }
+
                 $business->update([
                     'name' => $data['name'],
                     'slug' => $data['slug'],
@@ -99,6 +194,18 @@ class BusinessService
                     'address' => $data['address'] ?? null,
                     'status' => $data['status'] ?? $business->status,
                 ]);
+
+                if (array_key_exists('owner_user_ids', $data)) {
+                    $ownerIds = array_map('intval', $data['owner_user_ids'] ?? []);
+                    if ($actingOwner && ! $actingAdmin) {
+                        $ownerIds[] = (int) $actingOwner->id;
+                    }
+                    $ownerData = [];
+                    foreach (array_values(array_unique($ownerIds)) as $index => $ownerId) {
+                        $ownerData[$ownerId] = ['is_primary' => $index === 0];
+                    }
+                    $business->owners()->sync($ownerData);
+                }
 
                 return $business->load([
                     'tenant',
@@ -117,6 +224,15 @@ class BusinessService
 
             if (! $business) {
                 return false;
+            }
+
+            $actingOwner = auth('owner')->user();
+            $actingAdmin = auth('admin')->user();
+            if ($actingOwner && ! $actingAdmin) {
+                $owns = $business->owners()->where('owner_users.id', $actingOwner->id)->exists();
+                if (! $owns) {
+                    return false;
+                }
             }
 
             return $business->delete();
@@ -149,6 +265,9 @@ class BusinessService
                     $query->where('owner_users.id', $ownerId);
                 })
                 ->with('tenant')
+                ->when(! $request->filled('status'), function ($query) {
+                    $query->where('businesses.status', 'active');
+                })
                 ->when($request->filled('name'), function ($query) use ($request) {
                     $query->where(
                         'businesses.name',

@@ -29,6 +29,7 @@ class SalaryRequest extends FormRequest
             'bonus_amount' => 'nullable|numeric|min:0',
             'deduction_amount' => 'nullable|numeric|min:0',
             'payment_date' => 'nullable|date',
+            'payment_miti' => 'nullable|string|max:255',
             'payment_method' => 'nullable|string|max:255',
             'status' => 'nullable|in:pending,partial,paid',
         ];

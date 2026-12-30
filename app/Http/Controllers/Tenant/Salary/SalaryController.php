@@ -2,13 +2,15 @@
 
 namespace App\Http\Controllers\Tenant\Salary;
 
-use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
-use App\Http\Requests\Tenant\Salary\SalaryRequest;
-use App\Http\Requests\Tenant\Salary\SalaryPaymentRequest;
-use App\Http\Requests\Tenant\Salary\SalaryAdvanceRequest;
 use App\Http\Requests\Tenant\Salary\SalaryAdvanceAdjustmentRequest;
+use App\Http\Requests\Tenant\Salary\SalaryAdvanceRequest;
+use App\Http\Requests\Tenant\Salary\SalaryPaymentRequest;
+use App\Http\Requests\Tenant\Salary\SalaryRequest;
+use App\Http\Resources\Tenant\Salary\SalaryAdvanceResource;
+use App\Http\Resources\Tenant\Salary\SalaryPaymentResource;
 use App\Services\Tenant\Salary\SalaryService;
+use Illuminate\Http\Request;
 
 class SalaryController extends Controller
 {
@@ -24,6 +26,11 @@ class SalaryController extends Controller
         return $this->salary->paginate($request, 25);
     }
 
+    public function employeeSalaries(Request $request, $employeeId)
+    {
+        return $this->salary->employeeSalaries($request, $employeeId, 25);
+    }
+
     public function search(Request $request)
     {
         return $this->salary->search($request, 10);
@@ -32,30 +39,21 @@ class SalaryController extends Controller
     public function store(SalaryRequest $request)
     {
         $salary = $this->salary->store($request->validated());
-        if ($salary)
+        if ($salary) {
             return response(['status' => 'OK'], 200);
+        }
+
         return response(['status' => 'ERROR'], 500);
     }
 
-    public function generateDuePayments()
+    public function show(Request $request, $id)
     {
-        $generated = $this->salary->generateDuePayments();
+        $salary = $this->salary->find($id, true, $request);
 
-        return response([
-            'status' => 'OK',
-            'message' => "{$generated} due salary payment(s) generated.",
-            'data' => ['generated' => $generated],
-        ], 200);
-    }
-
-    public function show($id)
-    {
-        $salary = $this->salary->find($id, true);
-
-        if (!$salary) {
+        if (! $salary) {
             return response([
                 'status' => 'ERROR',
-                'message' => 'Salary not found.'
+                'message' => 'Salary not found.',
             ], 404);
         }
 
@@ -65,15 +63,19 @@ class SalaryController extends Controller
     public function update(SalaryRequest $request, $id)
     {
         $salary = $this->salary->update($id, $request->validated());
-        if ($salary)
+        if ($salary) {
             return response(['status' => 'OK'], 200);
+        }
+
         return response(['status' => 'ERROR'], 500);
     }
 
     public function destroy($id)
     {
-        if ($this->salary->delete($id))
+        if ($this->salary->delete($id)) {
             return response(['status' => 'OK'], 200);
+        }
+
         return response(['status' => 'ERROR'], 500);
     }
 
@@ -87,7 +89,7 @@ class SalaryController extends Controller
         return response([
             'status' => 'OK',
             'message' => 'Salary payment recorded successfully.',
-            'data' => $payment
+            'data' => new SalaryPaymentResource($payment),
         ], 201);
     }
 
@@ -100,8 +102,36 @@ class SalaryController extends Controller
         return response([
             'status' => 'OK',
             'message' => 'Advance salary recorded successfully.',
-            'data' => $advance
+            'data' => $advance,
         ], 201);
+    }
+
+    public function showAdvance($id)
+    {
+        $advance = $this->salary->findAdvance($id);
+
+        if (! $advance) {
+            return response([
+                'status' => 'ERROR',
+                'message' => 'Salary advance not found.',
+            ], 404);
+        }
+
+        return response([
+            'status' => 'OK',
+            'data' => $advance,
+        ], 200);
+    }
+
+    public function updateAdvance(SalaryAdvanceRequest $request, $id)
+    {
+        $advance = $this->salary->updateAdvance($id, $request->validated());
+
+        return response([
+            'status' => 'OK',
+            'message' => 'Advance salary updated successfully.',
+            'data' => new SalaryAdvanceResource($advance->load('employee')),
+        ], 200);
     }
 
     public function adjustAdvance(
@@ -109,7 +139,7 @@ class SalaryController extends Controller
     ) {
         $data = $request->validated();
 
-        $payment = $this->salary->adjustAdvance(
+        $advance = $this->salary->adjustAdvance(
             $data['advance_id'],
             $data['salary_id'],
             $data['amount']
@@ -118,31 +148,12 @@ class SalaryController extends Controller
         return response([
             'status' => 'OK',
             'message' => 'Advance salary adjusted successfully.',
-            'data' => $payment
+            'data' => new SalaryAdvanceResource($advance->load('employee')),
         ], 200);
     }
 
-    public function employeeAdvance($employeeId)
+    public function advances(Request $request)
     {
-        $advances = $this->salary->employeeAdvance($employeeId);
-
-        return response([
-            'status' => 'OK',
-            'data' => $advances
-        ], 200);
-    }
-
-    public function summary(Request $request)
-    {
-        $request->validate([
-            'month' => 'required|date_format:Y-m',
-        ]);
-
-        $summary = $this->salary->salarySummary($request->month);
-
-        return response([
-            'status' => 'OK',
-            'data' => $summary
-        ], 200);
+        return $this->salary->paginateAdvances($request, 25);
     }
 }

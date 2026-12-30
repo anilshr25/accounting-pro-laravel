@@ -34,6 +34,7 @@ use App\Http\Controllers\Tenant\Procurement\Item\ProcurementItemController;
 use App\Http\Controllers\Tenant\Procurement\ProcurementController;
 use App\Http\Controllers\Tenant\Product\ProductCategoryController;
 use App\Http\Controllers\Tenant\Product\ProductController;
+use App\Http\Controllers\Tenant\Product\ProductImportController;
 use App\Http\Controllers\Tenant\Product\ProductTypeController;
 use App\Http\Controllers\Tenant\Product\ProductUnitController;
 use App\Http\Controllers\Tenant\Purchase\Order\Import\PurchaseOrderImportController;
@@ -134,6 +135,10 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
         ->middleware('permission.type:customer,view');
     $route->get('customer/get/search', [CustomerController::class, 'search'])->name('tenant.customer.search')
         ->middleware('permission.type:customer,search');
+    $route->post('customer/export', [CustomerController::class, 'export'])
+        ->middleware('permission.type:customer,export');
+    $route->get('customer/export/download', [CustomerController::class, 'downloadExport'])->name('customer.export.download')
+        ->middleware('signed:relative');
     $route->post('customer', [CustomerController::class, 'store'])
         ->middleware('permission.type:customer,create');
     $route->get('customer/{id}', [CustomerController::class, 'show'])
@@ -143,8 +148,7 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
     $route->delete('customer/{id}', [CustomerController::class, 'destroy'])
         ->middleware('permission.type:customer,delete');
 
-    $route->get('daybook', [DaybookController::class, 'index'])
-        ->middleware('permission.type:daybook,view');
+    $route->get('daybook', [DaybookController::class, 'index']);
     $route->post('daybook', [DaybookController::class, 'store'])
         ->middleware('permission.type:daybook,create');
     $route->get('daybook/{id}', [DaybookController::class, 'show'])
@@ -227,6 +231,10 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
         ->middleware('permission.type:supplier,view');
     $route->get('supplier/get/search', [SupplierController::class, 'search'])->name('tenant.supplier.search')
         ->middleware('permission.type:supplier,search');
+    $route->post('supplier/export', [SupplierController::class, 'export'])
+        ->middleware('permission.type:supplier,export');
+    $route->get('supplier/export/download', [SupplierController::class, 'downloadExport'])->name('supplier.export.download')
+        ->middleware('signed:relative');
     $route->post('supplier', [SupplierController::class, 'store'])
         ->middleware('permission.type:supplier,create');
     $route->get('supplier/{id}', [SupplierController::class, 'show'])
@@ -235,10 +243,6 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
         ->middleware('permission.type:supplier,update');
     $route->delete('supplier/{id}', [SupplierController::class, 'destroy'])
         ->middleware('permission.type:supplier,delete');
-    $route->post('supplier/export', [SupplierController::class, 'exportPdf'])
-        ->middleware('permission.type:supplier,export');
-    $route->get('supplier/export/pdf', [SupplierController::class, 'downloadExportPdf'])->name('supplier.export.pdf')
-        ->middleware('permission.type:supplier,export');
 
     $route->get('purchase-return', [PurchaseReturnController::class, 'index'])
         ->middleware('permission.type:purchase-return,view');
@@ -289,6 +293,8 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
     $route->get('product', [ProductController::class, 'index'])
         ->middleware('permission.type:product,view');
     $route->post('product', [ProductController::class, 'store'])
+        ->middleware('permission.type:product,create');
+    $route->post('product/import', [ProductImportController::class, 'import'])
         ->middleware('permission.type:product,create');
     $route->get('product/{id}', [ProductController::class, 'show'])
         ->middleware('permission.type:product,view');
@@ -415,8 +421,10 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
         ->middleware('permission.type:salary,view');
     $route->post('salary', [SalaryController::class, 'store'])
         ->middleware('permission.type:salary,create');
-    $route->post('salary/generate-due-payments', [SalaryController::class, 'generateDuePayments'])
-        ->middleware('permission.type:salary,update');
+    $route->get('salary/advances', [SalaryController::class, 'advances'])
+        ->middleware('permission.type:salary-advance,view');
+    $route->get('salary/employee/{employeeId}', [SalaryController::class, 'employeeSalaries'])
+        ->middleware('permission.type:salary,view');
     $route->get('salary/{id}', [SalaryController::class, 'show'])
         ->middleware('permission.type:salary,view');
     $route->put('salary/{id}', [SalaryController::class, 'update'])
@@ -426,18 +434,16 @@ Route::prefix('api')->middleware(['web', 'central.auth', 'tenant.session'])->gro
 
     $route->post('salary/advance', [SalaryController::class, 'advance'])
         ->middleware('permission.type:salary-advance,create');
+    $route->get('salary/advance/{id}', [SalaryController::class, 'showAdvance'])
+        ->middleware('permission.type:salary-advance,view');
+    $route->put('salary/advance/{id}', [SalaryController::class, 'updateAdvance'])
+        ->middleware('permission.type:salary-advance,update');
 
     $route->post('salary/{id}/payment', [SalaryController::class, 'payment'])
         ->middleware('permission.type:salary-payment,create');
 
-    $route->get('salary/employee/{employeeId}/advances', [SalaryController::class, 'employeeAdvance'])
-        ->middleware('permission.type:salary-advance,view');
-
     $route->post('salary/adjust-advance', [SalaryController::class, 'adjustAdvance'])
         ->middleware('permission.type:salary-advance,adjust');
-
-    $route->get('salary/summary/monthly', [SalaryController::class, 'summary'])
-        ->middleware('permission.type:salary,view');
 
     $route->get('scheme', [SchemeController::class, 'index'])
         ->middleware('permission.type:scheme,view');

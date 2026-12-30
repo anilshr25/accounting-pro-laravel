@@ -23,6 +23,9 @@ class OwnerUserService extends Service
 
     public function paginate($limit, $request)
     {
+        $actingOwner = auth('owner')->user();
+        $actingAdmin = auth('admin')->user();
+
         $ownerUsers = $this->ownerUser
             ->with(['businesses.tenant'])
             ->when($request->filled('name'), function ($query) use ($request) {
@@ -79,9 +82,18 @@ class OwnerUserService extends Service
 
     public function find($userId, $resource = true)
     {
-        $ownerUser = $this->ownerUser
-            ->with('businesses')
-            ->find($userId);
+        $actingOwner = auth('owner')->user();
+        $actingAdmin = auth('admin')->user();
+
+        $query = $this->ownerUser->with('businesses')->where('id', $userId);
+
+        if ($actingOwner && ! $actingAdmin) {
+            $query->whereHas('businesses.owners', function ($q) use ($actingOwner) {
+                $q->where('owner_users.id', $actingOwner->id);
+            });
+        }
+
+        $ownerUser = $query->first();
 
         if ($ownerUser) {
             return $resource

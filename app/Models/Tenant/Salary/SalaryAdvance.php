@@ -2,9 +2,9 @@
 
 namespace App\Models\Tenant\Salary;
 
+use App\Models\Tenant\Employee\Employee;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use App\Models\Tenant\Employee\Employee;
 
 class SalaryAdvance extends Model
 {
@@ -14,9 +14,11 @@ class SalaryAdvance extends Model
 
     protected $fillable = [
         'employee_id',
+        'month',
         'amount',
         'adjusted_amount',
         'advance_date',
+        'advance_miti',
         'payment_method',
         'reference',
         'status',

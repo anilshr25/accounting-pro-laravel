@@ -22,6 +22,11 @@ class BusinessController extends Controller
         return $this->business->paginate($request, 25);
     }
 
+    public function indexOwned(Request $request)
+    {
+        return $this->business->paginateOwned($request, 25);
+    }
+
     public function accessibleBusinesses(Request $request)
     {
         return $this->business->accessibleBusinesses($request);

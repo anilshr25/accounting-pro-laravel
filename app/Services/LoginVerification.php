@@ -20,7 +20,16 @@ class LoginVerification
 
     public function validCaptcha(string $token): bool
     {
-        return (new ReCaptcha(config('recaptcha.secret_key')))
+        if (! config('recaptcha.enabled', true)) {
+            return true;
+        }
+
+        $secret = config('recaptcha.secret_key');
+        if (! is_string($secret) || trim($secret) === '') {
+            return false;
+        }
+
+        return (new ReCaptcha($secret))
             ->setExpectedAction('login')
             ->verify($token)->isSuccess();
     }
