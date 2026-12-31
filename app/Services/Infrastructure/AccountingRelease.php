@@ -5,7 +5,7 @@ namespace App\Services\Infrastructure;
 use RuntimeException;
 use Symfony\Component\Process\Process;
 
-final class ReleaseMigration
+final class AccountingRelease
 {
     private const MANIFEST = 'scripts/accounting-build-manifest.py';
 
@@ -13,7 +13,7 @@ final class ReleaseMigration
         'database/migrations', 'database/schema', 'database/seeders', 'app', 'config', 'routes',
         'bootstrap/app.php', 'bootstrap/providers.php', self::MANIFEST];
 
-    public function run(callable $output): void
+    public function run(string $command, callable $output): void
     {
         $release = getenv('RELEASE_DIR');
         $shared = getenv('SHARED_DIR');
@@ -37,6 +37,20 @@ final class ReleaseMigration
                 throw new RuntimeException('Unexpected release commit.');
             }
             $receipt = "$shared/.accounting-migrated-$name";
+            // Fresh processes load newly cached configuration and reset tenant connections.
+            $artisan = function (string ...$args) use ($php, $output): void {
+                $output("[accounting] $args[0]\n");
+                $process = new Process([$php, 'artisan', ...$args, '--no-interaction']);
+                $process->setTimeout(null);
+                if ($process->run(fn ($type, $line) => $output($line)) !== 0) {
+                    throw new RuntimeException("$args[0] failed. Review the release before retrying.");
+                }
+            };
+            if ($command !== 'accounting:deploy-migrate') {
+                $this->validateRelease($command, $shared, $name, $sha, $artisan);
+
+                return;
+            }
             foreach ([$receipt, "$shared/.accounting-verified-$name"] as $file) {
                 if (file_exists($file) || is_link($file)) {
                     throw new RuntimeException('Release already migrated.');
@@ -44,28 +58,10 @@ final class ReleaseMigration
             }
 
             $builds = $this->approve($shared, $sha);
-            // Fresh processes load newly cached configuration and reset tenant connections.
-            $artisan = function (string ...$args) use ($php, $output): void {
-                $output("[accounting] $args[0]\n");
-                $process = new Process([$php, 'artisan', ...$args, '--no-interaction']);
-                $process->setTimeout(null);
-                if ($process->run(fn ($type, $line) => $output($line)) !== 0) {
-                    throw new RuntimeException("$args[0] failed. Review the release before issuing a new approval.");
-                }
-            };
             foreach (['config:cache', 'route:cache', 'view:cache'] as $command) {
                 $artisan($command);
             }
-            $check = function (string ...$flags) use ($artisan, $sha, $builds): void {
-                $artisan('accounting:release-check', ...[...$flags,
-                    '--api-origin=https://accounting-api.royalpalmrealestate.com.np',
-                    '--origin=https://accounting.royalpalmrealestate.com.np',
-                    '--origin=https://tenant.royalpalmrealestate.com.np']);
-                $artisan('accounting:db-health');
-                if ($this->fingerprint($sha) !== $builds) {
-                    throw new RuntimeException('Release changed during checks.');
-                }
-            };
+            $check = fn (string ...$flags) => $this->health($artisan, $sha, $builds, ...$flags);
             $check('--preflight');
             $artisan('migrate', '--database=central', '--force', '--isolated=1');
             $check('--central-only');
@@ -73,12 +69,83 @@ final class ReleaseMigration
             $check();
 
             $identity = "$name\n$sha\n$builds\n";
-            $stream = @fopen($receipt, 'x');
-            if (! $stream || fwrite($stream, $identity) !== strlen($identity) || ! fclose($stream)) {
-                throw new RuntimeException('Unable to write the migration receipt. Review the completed migrations.');
-            }
+            $this->writeReceipt($receipt, $identity);
         } finally {
             fclose($lock);
+        }
+    }
+
+    private function validateRelease(string $command, string $shared, string $name, string $sha, callable $artisan): void
+    {
+        $verified = "$shared/.accounting-verified-$name";
+        $verify = $command === 'accounting:deploy-verify';
+        if ($verify && (is_link($verified) || file_exists($verified))) {
+            if (is_link($verified) || ! is_file($verified) || ! @unlink($verified)) {
+                throw new RuntimeException('Cannot invalidate the previous verification receipt.');
+            }
+        }
+        $builds = $this->fingerprint($sha);
+        $identity = "$name\n$sha\n$builds\n";
+        $this->requireReceipt("$shared/.accounting-migrated-$name", $identity, 'Run database migrations');
+        if ($verify) {
+            $artisan('event:cache');
+            $this->health($artisan, $sha, $builds);
+            $this->writeReceipt($verified, $identity);
+
+            return;
+        }
+        $this->requireReceipt($verified, $identity, 'Optimize Laravel');
+        if ($command === 'accounting:deploy-candidate') {
+            return;
+        }
+        if ($command !== 'accounting:deploy-workers') {
+            throw new RuntimeException('Unknown release step.');
+        }
+        $this->requireActive();
+        $artisan('accounting:db-health');
+        if ($this->fingerprint($sha) !== $builds) {
+            throw new RuntimeException('Release changed during worker checks.');
+        }
+        $this->requireActive();
+        $artisan('queue:restart');
+    }
+
+    private function requireActive(): void
+    {
+        clearstatcache(true);
+        $current = getenv('CURRENT_DIR');
+        if (! $current || realpath($current) !== getcwd()) {
+            throw new RuntimeException('The active release does not match. Queue restart blocked.');
+        }
+    }
+
+    private function requireReceipt(string $path, string $identity, string $step): void
+    {
+        if (is_link($path) || ! is_file($path)) {
+            throw new RuntimeException("Missing receipt for $step. Check that the step succeeded for this release.");
+        }
+        if (file_get_contents($path) !== $identity) {
+            throw new RuntimeException("$step did not approve this commit and both builds.");
+        }
+    }
+
+    private function writeReceipt(string $receipt, string $identity): void
+    {
+        $stream = @fopen($receipt, 'x');
+        if (! $stream || fwrite($stream, $identity) !== strlen($identity) || ! fclose($stream)) {
+            throw new RuntimeException('Unable to write the release receipt. Review completed steps before retrying.');
+        }
+    }
+
+    private function health(callable $artisan, string $sha, string $builds, string ...$flags): void
+    {
+        $artisan('accounting:release-check', ...[...$flags,
+            '--api-origin=https://accounting-api.royalpalmrealestate.com.np',
+            '--origin=https://accounting.royalpalmrealestate.com.np',
+            '--origin=https://tenant.royalpalmrealestate.com.np']);
+        $artisan('accounting:db-health');
+        if ($this->fingerprint($sha) !== $builds) {
+            throw new RuntimeException('Release changed during checks.');
         }
     }
 
@@ -123,6 +190,10 @@ final class ReleaseMigration
 
     private function revision(): string
     {
+        if (! is_dir('.git') || is_link('.git')) {
+            throw new RuntimeException('Candidate Git checkout is missing.');
+        }
+
         return $this->read(['git', 'rev-parse', '--verify', 'HEAD']);
     }
 

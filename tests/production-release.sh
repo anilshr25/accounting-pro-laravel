@@ -6,13 +6,11 @@ trap 'rm -rf "$tmp"' EXIT
 export RELEASE_DIR="$tmp/release" SHARED_DIR="$tmp/shared" RELEASE_NAME=test CURRENT_DIR="$tmp/release"
 export DEPLOY_PHP="$tmp/php" PATH="$tmp:$PATH" LOG="$tmp/log"
 mkdir -p "$SHARED_DIR" "$RELEASE_DIR"/{portal,frontend}
-for phase in common migrate verify workers; do
+for phase in common migrate verify candidate workers; do
     awk -v heading="### $phase" '$0 == heading {found=1; next} found && /^```bash/ {body=1; next} body && /^```/ {exit} body {print}' "$root/docs/accounting-hooks.md" >"$tmp/$phase"
     test -s "$tmp/$phase"
 done
-cp "$tmp/migrate" "$tmp/migrate.hook"
-bash -n "$tmp/migrate.hook"
-for phase in verify workers; do
+for phase in migrate verify candidate workers; do
     cat "$tmp/common" "$tmp/$phase" >"$tmp/$phase.hook"
     bash -n "$tmp/$phase.hook"
 done
@@ -27,7 +25,12 @@ cat >"$tmp/gate.php" <<'PHP'
 <?php
 require getenv('PROJECT_ROOT').'/vendor/autoload.php';
 $app = new Illuminate\Foundation\Application(getcwd());
-$command = new App\Console\Commands\DeployMigrate;
+$command = match ($argv[1]) {
+    'accounting:deploy-migrate' => new App\Console\Commands\DeployMigrate,
+    'accounting:deploy-verify' => new App\Console\Commands\DeployVerify,
+    'accounting:deploy-candidate' => new App\Console\Commands\DeployCandidate,
+    'accounting:deploy-workers' => new App\Console\Commands\DeployWorkers,
+};
 $command->setLaravel($app);
 exit($command->run(
     new Symfony\Component\Console\Input\ArrayInput([]),
@@ -36,10 +39,13 @@ exit($command->run(
 PHP
 cat >"$DEPLOY_PHP" <<'EOF'
 #!/bin/bash
-if [[ "$2" == accounting:deploy-migrate ]]; then
-    exec "$REAL_PHP" "$(dirname "$0")/gate.php"
+if [[ "$2" == accounting:deploy-* ]]; then
+    exec "$REAL_PHP" "$(dirname "$0")/gate.php" "$2"
 fi
 echo "$*" >>"$LOG"
+if [[ "$2" == accounting:db-health && -n "${SWITCH_ACTIVE:-}" ]]; then
+    unlink "$CURRENT_DIR" && ln -s "$SHARED_DIR" "$CURRENT_DIR"
+fi
 if [[ "$2" == accounting:db-health && -n "${PRESSURE_AFTER_CENTRAL:-}" ]] && grep -q -- '--central-only' "$LOG"; then exit 1; fi
 if [[ "$2" == "${MUTATE_AT:-}" ]]; then echo unexpected >frontend/app.js; fi
 [[ "$2" != "${FAIL_AT:-}" && "$*" != *"${FAIL_FLAG:-__never__}"* ]]
@@ -54,6 +60,8 @@ printf '#!/bin/bash\nexit 0\n' >"$tmp/flock"
 chmod +x "$tmp"/{php,flock}
 approve() { python3 scripts/accounting-build-manifest.py >"$SHARED_DIR/accounting-approved-$sha"; }
 reject() { if bash "$tmp/$1.hook"; then exit 1; fi; }
+reject candidate >"$tmp/reason" 2>&1
+grep -Fq 'Missing receipt for Run database migrations' "$tmp/reason"
 reject verify
 reject workers
 reject migrate >"$tmp/reason" 2>&1
@@ -137,6 +145,8 @@ bash "$tmp/migrate.hook"
 approve
 reject migrate
 [[ -f "$gate" ]]
+reject candidate >"$tmp/reason" 2>&1
+grep -Fq 'Missing receipt for Optimize Laravel' "$tmp/reason"
 grep -q 'artisan tenants:migrate --database=tenant --force' "$LOG"
 reject workers
 echo changed >frontend/app.js
@@ -154,11 +164,40 @@ bash "$tmp/verify.hook"
 FAIL_AT=event:cache reject verify
 reject workers
 bash "$tmp/verify.hook"
+bash "$tmp/candidate.hook"
+DEPLOY_SHA=wrong reject candidate
+RELEASE_NAME=other reject candidate
+for phase in migrated verified; do
+    file="$SHARED_DIR/.accounting-$phase-$RELEASE_NAME"
+    mv "$file" "$tmp/original"
+    reject candidate
+    ln -s "$tmp/original" "$file"
+    reject candidate
+    reject workers
+    unlink "$file"
+    echo stale >"$file"
+    reject candidate
+    mv "$tmp/original" "$file"
+done
+echo changed >portal/index.html
+reject candidate
+echo portal >portal/index.html
+echo changed >frontend/app.js
+reject candidate
+echo modified >frontend/app.js
+echo changed >database/migrations/approved.php
+reject candidate
+echo reviewed >database/migrations/approved.php
+bash "$tmp/candidate.hook"
 CURRENT_DIR="$tmp" reject workers
+ln -s "$RELEASE_DIR" "$tmp/current"
+SWITCH_ACTIVE=1 CURRENT_DIR="$tmp/current" reject workers
+[[ "$(readlink "$tmp/current")" == "$SHARED_DIR" ]]
 FAIL_AT=accounting:db-health reject workers
 MUTATE_AT=accounting:db-health reject workers
 echo modified >frontend/app.js
 if grep -q 'artisan queue:restart' "$LOG"; then exit 1; fi
+FAIL_AT=queue:restart reject workers
 bash "$tmp/workers.hook"
 grep -q 'artisan queue:restart' "$LOG"
 echo "Release gate tests passed"

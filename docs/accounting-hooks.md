@@ -1,9 +1,8 @@
 # Accounting Pro production hooks
 
-Use with [the release checklist](production-release.md). Use the three required
-Futech Deploy hooks below with one attempt and stop on failure. Use the migrate block alone for migrations.
-For verify and workers, prepend the common block to the phase block. Futech supplies RELEASE_DIR,
-CURRENT_DIR, RELEASE_NAME, SHARED_DIR and DEPLOY_PHP. Use Linux Bash, flock,
+Use with [the release checklist](production-release.md). Use the four required
+Futech Deploy hooks below with one attempt and stop on failure. Prepend the common block to each phase. Futech supplies RELEASE_DIR,
+CURRENT_DIR, RELEASE_NAME, SHARED_DIR and DEPLOY_PHP. Use Linux Bash, PHP file locking,
 Python 3.8+, cmp, Git and the configured PHP executable. Sync both
 builds into the candidate before the migration hook. Do not add a second migrate
 command or a cache clear between phases.
@@ -12,6 +11,7 @@ command or a cache clear between phases.
 | --- | --- | --- |
 | Run database migrations | migrate | Before activation, once on the migration host |
 | Optimize Laravel | verify | Before activation after migrations |
+| Verify candidate release | candidate | Before activation, after Optimize Laravel, position 65 |
 | Restart queues | workers | After activation on the live checkout |
 
 This setup assumes the existing single RPRE server. Rework cache generation,
@@ -105,74 +105,18 @@ alone only confirms HTTP reachability.
 
 ## Futech hook bodies
 
+Install these together only when the production branch contains all four commands.
+Keep the shared environment, Composer, frontend build, managed asset validation
+and environment snapshot steps in place. Keep the candidate check mandatory
+for full deployments. The common block checks source integrity before Laravel boots.
+
 ### common
 
 ```bash
 set -euo pipefail
-manifest=scripts/accounting-build-manifest.py
 cd "${RELEASE_DIR:?}"
-php_bin="${DEPLOY_PHP:?}"
-shared="${SHARED_DIR:?}"
-fail() { printf '%s\n' "$1" >&2; exit 1; }
-artisan() {
-    printf '[accounting] %s\n' "$1"
-    "$php_bin" artisan "$@" --no-interaction
-}
-receipt="$shared/.accounting-migrated-${RELEASE_NAME:?}"
-[[ "$RELEASE_NAME" =~ ^[A-Za-z0-9._-]+$ ]] || fail "Invalid release name."
-check_release() {
-    artisan accounting:release-check "$@" \
-        --api-origin=https://accounting-api.royalpalmrealestate.com.np \
-        --origin=https://accounting.royalpalmrealestate.com.np \
-        --origin=https://tenant.royalpalmrealestate.com.np
-}
-verified="$shared/.accounting-verified-$RELEASE_NAME"
-exec 9>>"$shared/.accounting-migration.lock"
-flock -n 9 || fail "Another Accounting release step is running."
-sha=$(git rev-parse --verify HEAD)
-[[ -z "${DEPLOY_SHA:-}" || "$DEPLOY_SHA" == "$sha" ]] || fail "Unexpected release commit."
-check_sources() {
-    local extra
-    local -a sources=(artisan composer.json composer.lock public/index.php database/migrations database/schema
-        database/seeders app config routes bootstrap/app.php bootstrap/providers.php
-        scripts/accounting-build-manifest.py)
-    git diff --quiet "$sha" -- "${sources[@]}" \
-        || fail "Release sources differ from the approved commit."
-    extra=$(git ls-files --others -- "${sources[@]}")
-    [[ -z "$extra" ]] || fail "Untracked release sources in candidate release."
-}
-fingerprint() {
-    check_sources
-    git ls-files --error-unmatch -- "$manifest" >/dev/null
-    builds=$(python3 "$manifest")
-    [[ -n "$builds" ]] || fail "Missing build fingerprints."
-}
-check_unchanged() {
-    local latest
-    check_sources
-    latest=$(python3 "$manifest")
-    [[ "$latest" == "$builds" && "$(git rev-parse --verify HEAD)" == "$sha" ]] || fail "Release changed during checks."
-}
-identity() {
-    printf '%s\n' "$RELEASE_NAME" "$sha" "$builds"
-}
-require_receipt() {
-    [[ -f "$1" && ! -L "$1" ]] || fail "Missing release receipt."
-    identity | cmp -s - "$1" || fail "Release or build mismatch."
-}
-```
-
-### migrate
-
-Install only once the candidate includes `accounting:deploy-migrate`. The Git
-guard runs before PHP loads candidate code. Artisan owns approval, locking,
-build verification, cache preparation, migration order and receipt creation.
-Keep the environment variables exported for the command and its subprocesses.
-
-```bash
-set -euo pipefail
-cd "${RELEASE_DIR:?}"
-export RELEASE_DIR SHARED_DIR RELEASE_NAME DEPLOY_PHP DEPLOY_SHA
+[[ -d .git && ! -L .git ]] || { echo "Missing Git checkout." >&2; exit 1; }
+export CURRENT_DIR RELEASE_DIR SHARED_DIR RELEASE_NAME DEPLOY_PHP DEPLOY_SHA
 # Verify the checkout before loading Laravel.
 sha=$(git rev-parse --verify HEAD)
 DEPLOY_SHA=${DEPLOY_SHA:-$sha}
@@ -181,34 +125,28 @@ changes=$(git status --porcelain --ignored --untracked-files=all -- \
     artisan composer.json composer.lock public/index.php database/{migrations,schema,seeders} \
     app config routes bootstrap/{app,providers}.php scripts/accounting-build-manifest.py)
 [[ -z "$changes" ]] || { echo "Release sources differ from the approved commit." >&2; exit 1; }
+```
+
+### migrate
+
+```bash
 "${DEPLOY_PHP:?}" artisan accounting:deploy-migrate --no-interaction
 ```
 
 ### verify
 
 ```bash
-if [[ -e "$verified" || -L "$verified" ]]; then
-    [[ -f "$verified" && ! -L "$verified" ]] || fail "Invalid verification receipt."
-    unlink "$verified"
-fi
-fingerprint
-require_receipt "$receipt"
-artisan event:cache
-check_release
-artisan accounting:db-health
-check_unchanged
-(set -C; identity > "$verified")
+"${DEPLOY_PHP:?}" artisan accounting:deploy-verify --no-interaction
+```
+
+### candidate
+
+```bash
+"${DEPLOY_PHP:?}" artisan accounting:deploy-candidate --no-interaction
 ```
 
 ### workers
 
 ```bash
-fingerprint
-require_receipt "$receipt"
-require_receipt "$verified"
-[[ "$(realpath "${CURRENT_DIR:?}")" == "$(pwd -P)" ]] || fail "Active release mismatch."
-artisan accounting:db-health
-check_unchanged
-[[ "$(realpath "${CURRENT_DIR:?}")" == "$(pwd -P)" ]] || fail "Active release changed."
-artisan queue:restart
+"${DEPLOY_PHP:?}" artisan accounting:deploy-workers --no-interaction
 ```
