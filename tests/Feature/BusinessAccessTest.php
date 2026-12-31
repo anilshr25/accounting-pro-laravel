@@ -41,13 +41,13 @@ class BusinessAccessTest extends TestCase
         DB::purge('central');
         $this->db = DB::connection('central');
         foreach ([
-            'owner_users (id integer primary key, email text, is_active integer, deleted_at text, updated_at text)',
+            'owner_users (id integer primary key, email text, last_tenant_id text, is_active integer, deleted_at text, updated_at text)',
             'admin_users (id integer primary key, email text)',
             'domains (id integer primary key, tenant_id text)',
             'tenants (id text primary key, data text, created_at text, updated_at text)',
             'businesses (id integer primary key, tenant_id text unique, name text, email text unique, slug text unique, phone text, pan_no text, address text, status text, deleted_at text, created_at text, updated_at text)',
             'business_owners (business_id integer, owner_user_id integer, is_primary integer, created_at text, updated_at text)',
-            'users (id integer primary key, name text, email text unique, password text, is_active integer, created_at text, updated_at text)',
+            'users (id integer primary key, name text, email text unique, last_tenant_id text, password text, is_active integer, created_at text, updated_at text)',
             'roles (id integer primary key, tenant_id text, name text, guard_name text, created_at text, updated_at text)',
             'tenant_user (tenant_id text, user_id integer, role_id integer, is_active integer, created_at text, updated_at text, primary key(tenant_id,user_id))',
             'permissions (id integer primary key, name text, type text)',
